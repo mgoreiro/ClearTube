@@ -8,7 +8,7 @@ reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
 
 ## Estado
 
-**Versión 1.0.0.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+**Versión 1.0.1.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
 configurados en el proyecto pero no se han compilado ni probado: las versiones
 de macOS y Linux llegarán más adelante.
 
@@ -27,7 +27,7 @@ solo está hecho para Windows.
 
 ## Instalación (Windows)
 
-Descarga `ClearTube-1.0.0-setup.exe` desde la sección
+Descarga `ClearTube-1.0.1-setup.exe` desde la sección
 [Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
 necesita permisos de administrador. Windows puede mostrar el aviso de
 SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar
@@ -107,6 +107,20 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 2. Compara con yt-dlp: `yt-dlp -v -F <url>` indica qué cliente usa.
 3. Copia la definición de ese cliente desde
    `yt_dlp/extractor/youtube/_base.py` a `lib/extractor.dart`.
+
+## Actualizaciones
+
+ClearTube (Windows) consulta al arrancar la última Release de este repositorio
+(`api.github.com`; esa petición muestra tu IP a GitHub, como cualquier visita web)
+y, si hay una versión nueva, ofrece instalarla. Antes de ejecutar el instalador
+descargado se comprueba su SHA-256 contra el que publica GitHub y solo se aceptan
+descargas de `github.com/mgoreiro/ClearTube`. Limitación: el instalador no está
+firmado con certificado, así que esa comprobación protege de descargas corruptas,
+no de alguien que controlara la cuenta de GitHub.
+
+Se desactiva en **Configuración → Buscar actualizaciones al iniciar**; también
+puedes buscar a mano en **Acerca de → Buscar actualizaciones**, o arrancar con
+`--no-update-check`.
 
 ## Licencia
 

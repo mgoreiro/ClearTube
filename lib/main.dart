@@ -24,6 +24,7 @@ import 'tv_api.dart';
 import 'extractor.dart';
 import 'media_proxy.dart';
 import 'sponsorblock.dart';
+import 'update_ui.dart';
 
 /// Opciones de línea de comandos, pensadas para diagnóstico y pruebas:
 ///   --play=<id o enlace>   reproduce al arrancar, sin tocar la interfaz
@@ -45,6 +46,7 @@ class LaunchOptions {
           MapEntry(a.substring(10, a.indexOf('=', 10)), a.substring(a.indexOf('=', 10) + 1)),
     ];
     noProxy = args.contains('--no-proxy');
+    noUpdateCheck = args.contains('--no-update-check');
     clientOverride = value('client');
     play = value('play');
     mpvLog = value('mpv-log');
@@ -54,6 +56,7 @@ class LaunchOptions {
 
   late final List<MapEntry<String, String>> mpvOpts;
   late final bool noProxy;
+  late final bool noUpdateCheck;
   late final String? clientOverride;
   late final String? play;
   late final String? mpvLog;
@@ -206,6 +209,16 @@ class _HomePageState extends State<HomePage> {
       final o = widget.options.clientOverride;
       if (o != null) Extractor.client = o;
       _log.info('Cliente de YouTube en uso: ${Extractor.client}');
+      // Búsqueda de actualizaciones al arrancar (solo Windows, que es el único
+      // con instalador; se puede desactivar en Configuración).
+      if (Platform.isWindows &&
+          _settings.checkUpdates &&
+          widget.options.play == null &&
+          !widget.options.noUpdateCheck) {
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (mounted) unawaited(checkForUpdates(context, _settings));
+        });
+      }
     });
     _auth.load().then((_) {
       if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
@@ -703,6 +716,23 @@ class _HomePageState extends State<HomePage> {
                   'El cambio se aplica al abrir el siguiente vídeo.',
                   style: TextStyle(color: Colors.grey),
                 ),
+                if (Platform.isWindows) ...[
+                  const Divider(height: 24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Buscar actualizaciones al iniciar'),
+                    subtitle: const Text(
+                      'Consulta las versiones publicadas en GitHub (la petición '
+                      'muestra tu IP a GitHub). Siempre puedes buscar a mano en «Acerca de».',
+                    ),
+                    value: _settings.checkUpdates,
+                    onChanged: (v) async {
+                      _settings.checkUpdates = v;
+                      await _settings.save();
+                      setLocal(() {});
+                    },
+                  ),
+                ],
               ],
             ),
           ),
@@ -770,7 +800,12 @@ class _HomePageState extends State<HomePage> {
           IconButton(
             tooltip: 'Acerca de ClearTube',
             icon: const Icon(Icons.info_outline),
-            onPressed: () => showAboutClearTube(context),
+            onPressed: () => showAboutClearTube(
+              context,
+              onCheckUpdates: Platform.isWindows
+                  ? () => checkForUpdates(context, _settings, manual: true)
+                  : null,
+            ),
           ),
           IconButton(
             tooltip: 'Configuración',

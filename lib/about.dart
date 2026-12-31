@@ -55,7 +55,8 @@ class _Link extends StatelessWidget {
 // Acerca de
 // ---------------------------------------------------------------------------
 
-Future<void> showAboutClearTube(BuildContext context) => showDialog<void>(
+Future<void> showAboutClearTube(BuildContext context, {VoidCallback? onCheckUpdates}) =>
+    showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(
@@ -109,6 +110,14 @@ Future<void> showAboutClearTube(BuildContext context) => showDialog<void>(
           ),
         ),
         actions: [
+          if (onCheckUpdates != null)
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                onCheckUpdates();
+              },
+              child: const Text('Buscar actualizaciones'),
+            ),
           TextButton(
             onPressed: () => Navigator.of(ctx).push(
               MaterialPageRoute<void>(builder: (_) => const DependenciesPage()),

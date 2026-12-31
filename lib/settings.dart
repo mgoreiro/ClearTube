@@ -30,6 +30,12 @@ class AppSettings {
 
   String client = 'visionos';
 
+  /// Consultar al arrancar si hay una versión nueva (una petición a GitHub).
+  bool checkUpdates = true;
+
+  /// Versión que el usuario eligió no volver a ofrecer.
+  String? skippedVersion;
+
   Future<File> _file() async {
     final dir = await getApplicationSupportDirectory();
     return File('${dir.path}${Platform.pathSeparator}settings.json');
@@ -42,6 +48,8 @@ class AppSettings {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         final c = j['client'] as String?;
         if (c != null && clients.containsKey(c)) client = c;
+        checkUpdates = (j['checkUpdates'] as bool?) ?? true;
+        skippedVersion = j['skippedVersion'] as String?;
       }
       _log.info('Ajustes cargados: cliente=$client');
     } catch (e) {
@@ -55,7 +63,11 @@ class AppSettings {
     try {
       final f = await _file();
       await f.parent.create(recursive: true);
-      await f.writeAsString(jsonEncode({'client': client}));
+      await f.writeAsString(jsonEncode({
+        'client': client,
+        'checkUpdates': checkUpdates,
+        if (skippedVersion != null) 'skippedVersion': skippedVersion,
+      }));
       _log.info('Ajustes guardados: cliente=$client');
     } catch (e) {
       _log.warning('No se pudieron guardar los ajustes: $e');

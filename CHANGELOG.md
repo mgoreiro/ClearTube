@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.0.1 — 2026-12-31
+
+- **Actualizaciones:** al arrancar (y desde «Acerca de → Buscar actualizaciones»)
+  la app consulta la última Release de GitHub y, si hay una versión nueva, ofrece
+  descargarla e instalarla. Se verifica el SHA-256 publicado por GitHub antes de
+  ejecutar nada, y solo se aceptan descargas de este repositorio. Se puede
+  desactivar en Configuración u omitir una versión concreta.
+- El instalador vuelve a abrir ClearTube al terminar una actualización.
+
 ## 1.0.0 — 2026-12-31
 
 Primera versión publicada (Windows).

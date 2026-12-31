@@ -5,7 +5,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define AppName "ClearTube"
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define AppPublisher "mgoreiro"
 #define AppUrl "https://github.com/mgoreiro/ClearTube"
 #ifndef VcRedist
@@ -66,6 +66,9 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\cleartube.exe"; Tasks: deskto
 
 [Run]
 Filename: "{app}\cleartube.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; Tras una actualización lanzada desde la propia app (/UPDATE=1) se vuelve a abrir.
+; runasoriginaluser: la app no debe arrancar con permisos de administrador.
+Filename: "{app}\cleartube.exe"; Flags: nowait runasoriginaluser; Check: IsAppUpdate
 
 [Code]
 // Al desinstalar se pregunta si se borran también los datos del usuario
@@ -83,4 +86,9 @@ begin
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(DataDir, True, True, True);
   end;
+end;
+
+function IsAppUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
 end;
