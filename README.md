@@ -8,7 +8,7 @@ reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
 
 ## Estado
 
-**Versión 1.0.2.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+**Versión 1.0.3.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
 configurados en el proyecto pero no se han compilado ni probado: las versiones
 de macOS y Linux llegarán más adelante.
 
@@ -27,7 +27,7 @@ solo está hecho para Windows.
 
 ## Instalación (Windows)
 
-Descarga `ClearTube-1.0.2-setup.exe` desde la sección
+Descarga `ClearTube-1.0.3-setup.exe` desde la sección
 [Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
 necesita permisos de administrador. Windows puede mostrar el aviso de
 SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar

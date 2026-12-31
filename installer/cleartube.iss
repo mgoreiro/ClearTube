@@ -5,7 +5,7 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define AppName "ClearTube"
-#define AppVersion "1.0.2"
+#define AppVersion "1.0.3"
 #define AppPublisher "mgoreiro"
 #define AppUrl "https://github.com/mgoreiro/ClearTube"
 #ifndef VcRedist

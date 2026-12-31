@@ -21,9 +21,11 @@ class VideoItem {
     this.thumbnail,
     this.duration,
     this.watchedPercent,
+    this.params,
   });
 
-  /// 'video', 'playlist' o 'channel'. En listas y canales, [id] es el de la
+  /// 'video', 'playlist', 'channel' o 'shortcut' (acceso directo a una sección de
+  /// la cuenta, como Historial o Ver más tarde). En listas y canales, [id] es el de la
   /// lista o el del canal, no el de un vídeo.
   final String kind;
   final String id;
@@ -37,6 +39,9 @@ class VideoItem {
 
   /// Porcentaje ya visto (0-100), si YouTube lo indica.
   final int? watchedPercent;
+
+  /// Parámetros extra del destino (p. ej. «Ver más tarde» es `FEmy_youtube` + params).
+  final String? params;
 }
 
 /// Una pestaña de la navegación: en Suscripciones, cada canal es una pestaña.
@@ -113,14 +118,17 @@ class TvApi {
       }, detail: what);
 
   /// Primera página de una sección (Inicio, Historial...).
-  Future<TvPage> section(String browseId) async =>
-      _parse(await _post({'browseId': browseId}, browseId));
+  Future<TvPage> section(String browseId, {String? params}) async =>
+      _parse(await _post({'browseId': browseId, if (params != null) 'params': params}, browseId));
 
   /// Siguiente página, o contenido de una pestaña, a partir de su token.
   Future<TvPage> next(String continuation) async =>
       _parse(await _post({'continuation': continuation}, 'continuación'));
 
   // --- Parser --------------------------------------------------------------
+
+  /// Solo para pruebas.
+  static TvPage parseForTest(Map<String, dynamic> root) => _parse(root);
 
   static TvPage _parse(Map<String, dynamic> root) {
     final videos = <VideoItem>[];
@@ -185,10 +193,13 @@ class TvApi {
 
   static VideoItem? _tile(Map tile) {
     final type = '${tile['contentType'] ?? ''}';
+    // En la Biblioteca, YouTube marca como «canal» los accesos directos a
+    // secciones de la cuenta (Historial, Música...): su id es un browseId «FE…».
+    final contentId = tile['contentId'] as String?;
     final kind = type.contains('PLAYLIST') || type.contains('MIX')
         ? 'playlist'
         : type.contains('CHANNEL')
-            ? 'channel'
+            ? (contentId != null && contentId.startsWith('FE') ? 'shortcut' : 'channel')
             : (type.contains('VIDEO') || type.contains('SHORT'))
                 ? 'video'
                 : null;
@@ -202,7 +213,15 @@ class TvApi {
     if (id == null) return null;
 
     final meta = tile['metadata']?['tileMetadataRenderer'];
-    final title = _text(meta?['title']) ?? '';
+    final header = tile['header']?['tileHeaderRenderer'];
+    var title = _text(meta?['title']) ?? '';
+    if (title.isEmpty) {
+      // Accesos directos: el nombre va en una capa de la cabecera.
+      for (final o in (header?['thumbnailOverlays'] as List? ?? const [])) {
+        final t = _text(o['tileMetadataRenderer']?['title']);
+        if (t != null && t.isNotEmpty) title = t;
+      }
+    }
     if (title.isEmpty) {
       var raw = jsonEncode(tile);
       if (raw.length > 1500) raw = raw.substring(0, 1500);
@@ -218,7 +237,6 @@ class TvApi {
       if (parts.isNotEmpty) lines.add(parts.join(' · '));
     }
 
-    final header = tile['header']?['tileHeaderRenderer'];
     String? duration;
     int? watched;
     for (final o in (header?['thumbnailOverlays'] as List? ?? const [])) {
@@ -236,7 +254,17 @@ class TvApi {
       thumbnail: _lastThumb(header?['thumbnail']),
       duration: duration,
       watchedPercent: watched,
+      params: _decodeParams(tile['onSelectCommand']?['browseEndpoint']?['params']),
     );
+  }
+
+  static String? _decodeParams(dynamic p) {
+    if (p is! String || p.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(p);
+    } catch (_) {
+      return p;
+    }
   }
 
   static String? _text(dynamic t) {

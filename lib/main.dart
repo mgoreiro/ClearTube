@@ -175,8 +175,8 @@ class _HomePageState extends State<HomePage> {
   List<VideoItem> _feed = [];
   String? _feedNext;
   bool _feedLoading = false;
+  final Map<int, _SubChannel> _subData = {};
   List<TvTab> _subTabs = [];
-  int _subTab = 0;
 
   /// Lista o canal abierto desde otra sección (se vuelve con la flecha).
   String? _collectionTitle;
@@ -590,11 +590,11 @@ class _HomePageState extends State<HomePage> {
     try {
       if (section == 'subs') {
         final p = await _tv.section(TvApi.subscriptions);
-        _subTabs = p.tabs;
-        _subTab = 0;
-        if (_subTabs.isNotEmpty && _subTabs.first.continuation != null) {
-          final q = await _tv.next(_subTabs.first.continuation!);
-          _applyPage(q, replace: true);
+        if (mounted) {
+          setState(() {
+            _subTabs = p.tabs;
+            _subData.clear();
+          });
         }
       } else {
         final p = await _tv.section(switch (section) {
@@ -624,7 +624,10 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       final id = item.kind == 'playlist' ? 'VL${item.id}' : item.id;
-      _applyPage(await _tv.section(id), replace: true);
+      _applyPage(
+        await _tv.section(id, params: item.kind == 'shortcut' ? item.params : null),
+        replace: true,
+      );
     } catch (e) {
       if (mounted) setState(() => _status = 'Error al abrir "${item.title}": $e');
     } finally {
@@ -632,21 +635,30 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openSubTab(int i) async {
+  /// Carga (o amplía) los vídeos de un canal del árbol de suscripciones.
+  Future<void> _loadSub(int i, {bool more = false}) async {
     final t = _subTabs[i];
-    if (t.continuation == null) return;
+    final d = _subData.putIfAbsent(i, _SubChannel.new);
+    final token = more ? d.next : t.continuation;
+    if (d.loading || token == null) return;
     setState(() {
-      _subTab = i;
-      _feed = [];
-      _feedNext = null;
-      _feedLoading = true;
+      d.loading = true;
+      d.error = null;
     });
     try {
-      _applyPage(await _tv.next(t.continuation!), replace: true);
+      final p = await _tv.next(token);
+      if (!mounted) return;
+      setState(() {
+        final seen = {for (final v in d.videos) v.id};
+        d.videos = [...d.videos, for (final v in p.videos) if (seen.add(v.id)) v];
+        d.next = p.next;
+        d.loaded = true;
+      });
     } catch (e) {
-      if (mounted) setState(() => _status = 'Error al cargar el canal: $e');
+      _log.warning('No se pudieron cargar los vídeos del canal "${t.title}": $e');
+      if (mounted) setState(() => d.error = 'No se pudo cargar: $e');
     } finally {
-      if (mounted) setState(() => _feedLoading = false);
+      if (mounted) setState(() => d.loading = false);
     }
   }
 
@@ -766,6 +778,113 @@ class _HomePageState extends State<HomePage> {
       _log.warning('No se pudo abrir la carpeta de logs', e, s);
     }
   }
+
+  /// Suscripciones como árbol: cada canal se despliega y carga sus vídeos al abrirlo.
+  Widget _subsTree() {
+    if (_subTabs.isEmpty) {
+      return Center(
+        child: _feedLoading
+            ? const CircularProgressIndicator()
+            : const Text('No hay suscripciones', style: TextStyle(color: Colors.grey)),
+      );
+    }
+    return ListView.builder(
+      itemCount: _subTabs.length,
+      itemBuilder: (_, i) {
+        final t = _subTabs[i];
+        final d = _subData[i];
+        return ExpansionTile(
+          key: PageStorageKey('sub-$i'),
+          maintainState: true,
+          leading: i == 0 || t.thumbnail == null
+              ? CircleAvatar(
+                  radius: 16,
+                  child: Icon(i == 0 ? Icons.subscriptions_outlined : Icons.person_outline, size: 18),
+                )
+              : CircleAvatar(radius: 16, backgroundImage: NetworkImage(t.thumbnail!)),
+          title: Text(
+            i == 0 ? 'Todas las suscripciones' : t.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onExpansionChanged: (open) {
+            if (open && (d == null || !d.loaded) && !(d?.loading ?? false)) _loadSub(i);
+          },
+          children: [
+            if (d == null || (d.loading && d.videos.isEmpty))
+              const Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()),
+            if (d?.error != null)
+              ListTile(
+                dense: true,
+                title: Text(d!.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                trailing: TextButton(onPressed: () => _loadSub(i), child: const Text('Reintentar')),
+              ),
+            if (d != null && d.loaded && d.videos.isEmpty && d.error == null)
+              const ListTile(dense: true, title: Text('Sin vídeos disponibles')),
+            if (d != null) ...[
+              for (final v in d.videos) _videoTile(v),
+              if (d.next != null)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Center(
+                    child: d.loading
+                        ? const CircularProgressIndicator()
+                        : OutlinedButton(
+                            onPressed: () => _loadSub(i, more: true),
+                            child: const Text('Cargar más'),
+                          ),
+                  ),
+                ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _videoTile(VideoItem v) =>
+      ListTile(
+        leading: v.thumbnail == null
+            ? const SizedBox(width: 96)
+            : SizedBox(
+                width: 96,
+                child: Stack(
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    v.kind == 'channel'
+                        ? ClipOval(child: Image.network(v.thumbnail!, width: 64, height: 64, fit: BoxFit.cover))
+                        : Image.network(v.thumbnail!, width: 96),
+                    if ((v.watchedPercent ?? 0) > 0)
+                      LinearProgressIndicator(
+                        value: v.watchedPercent! / 100,
+                        minHeight: 3,
+                      ),
+                  ],
+                ),
+              ),
+        title: Text(
+          v.title.isNotEmpty
+              ? v.title
+              : (v.channel ?? (v.kind == 'channel' ? 'Canal sin nombre' : 'Sin título')),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          [
+            if (v.kind == 'playlist') 'Lista',
+            if (v.kind == 'channel') 'Canal',
+                                  if (v.kind == 'shortcut') 'Sección de tu cuenta',
+            if (v.channel != null) v.channel!,
+            if (v.info != null) v.info!,
+            if (v.duration != null) v.duration!,
+          ].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        onTap: () => v.kind == 'video'
+            ? _playId(v.id, v.title)
+            : _openCollection(v),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -937,27 +1056,10 @@ class _HomePageState extends State<HomePage> {
                     title: Text(_collectionTitle ?? '',
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                if (_section == 'subs' && _subTabs.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: DropdownButton<int>(
-                      isExpanded: true,
-                      value: _subTab,
-                      items: [
-                        for (var i = 0; i < _subTabs.length; i++)
-                          DropdownMenuItem(
-                            value: i,
-                            child: Text(
-                              i == 0 ? 'Todas las suscripciones' : _subTabs[i].title,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (i) => _openSubTab(i!),
-                    ),
-                  ),
                 Expanded(
-                  child: _feed.isEmpty && !_feedLoading
+                  child: _section == 'subs'
+                      ? _subsTree()
+                      : _feed.isEmpty && !_feedLoading
                       ? Center(
                           child: Text(
                             _section == 'search'
@@ -983,48 +1085,7 @@ class _HomePageState extends State<HomePage> {
                                 ),
                               );
                             }
-                            final v = _feed[i];
-                            return ListTile(
-                              leading: v.thumbnail == null
-                                  ? const SizedBox(width: 96)
-                                  : SizedBox(
-                                      width: 96,
-                                      child: Stack(
-                                        alignment: Alignment.bottomCenter,
-                                        children: [
-                                          v.kind == 'channel'
-                                              ? ClipOval(child: Image.network(v.thumbnail!, width: 64, height: 64, fit: BoxFit.cover))
-                                              : Image.network(v.thumbnail!, width: 96),
-                                          if ((v.watchedPercent ?? 0) > 0)
-                                            LinearProgressIndicator(
-                                              value: v.watchedPercent! / 100,
-                                              minHeight: 3,
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                              title: Text(
-                                v.title.isNotEmpty
-                                    ? v.title
-                                    : (v.channel ?? (v.kind == 'channel' ? 'Canal sin nombre' : 'Sin título')),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                [
-                                  if (v.kind == 'playlist') 'Lista',
-                                  if (v.kind == 'channel') 'Canal',
-                                  if (v.channel != null) v.channel!,
-                                  if (v.info != null) v.info!,
-                                  if (v.duration != null) v.duration!,
-                                ].join(' · '),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => v.kind == 'video'
-                                  ? _playId(v.id, v.title)
-                                  : _openCollection(v),
-                            );
+                            return _videoTile(_feed[i]);
                           },
                         ),
                 ),
@@ -1103,4 +1164,13 @@ class _SectionTabs extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Vídeos ya cargados de un canal en el árbol de suscripciones.
+class _SubChannel {
+  List<VideoItem> videos = [];
+  String? next;
+  bool loading = false;
+  bool loaded = false;
+  String? error;
 }

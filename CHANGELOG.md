@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.0.3 — 2026-12-31
+
+- **Suscripciones como árbol:** cada canal es un nodo que se despliega y carga
+  sus vídeos al abrirlo (con «Cargar más» y reintento si falla). Arriba, «Todas
+  las suscripciones» con las novedades.
+- **Biblioteca:** los accesos directos (Historial, Ver más tarde, Listas de
+  reproducción, Música, Películas y series, Pódcasts, Mis vídeos) salían sin
+  nombre; ahora se muestran con su nombre y icono de carpeta y se abren.
+
 ## 1.0.2 — 2026-12-31
 
 - Interfaz: las secciones (Buscar, Inicio, Suscripciones, Historial, Biblioteca)
