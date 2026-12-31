@@ -912,26 +912,17 @@ class _HomePageState extends State<HomePage> {
             child: Column(
               children: [
                 if (_loggedIn)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: Wrap(
-                      spacing: 6,
-                      children: [
-                        for (final e in const {
-                          'search': 'Búsqueda',
-                          'home': 'Inicio',
-                          'subs': 'Suscripciones',
-                          'history': 'Historial',
-                          'library': 'Biblioteca',
-                        }.entries)
-                          ChoiceChip(
-                            label: Text(e.value),
-                            selected: _section == e.key,
-                            onSelected: (_) =>
-                                e.key == 'search' ? setState(() => _section = 'search') : _openSection(e.key),
-                          ),
-                      ],
-                    ),
+                  _SectionTabs(
+                    // Dentro de un canal o lista se mantiene marcada la pestaña de origen.
+                    selected: _section == 'collection' ? _backSection : _section,
+                    onSelect: (k) => k == 'search' ? setState(() => _section = 'search') : _openSection(k),
+                  )
+                else
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Inicia sesión para ver tu Inicio, suscripciones, historial y biblioteca'),
+                    onTap: _login,
                   ),
                 if (_section == 'collection')
                   ListTile(
@@ -1001,7 +992,9 @@ class _HomePageState extends State<HomePage> {
                                       child: Stack(
                                         alignment: Alignment.bottomCenter,
                                         children: [
-                                          Image.network(v.thumbnail!, width: 96),
+                                          v.kind == 'channel'
+                                              ? ClipOval(child: Image.network(v.thumbnail!, width: 64, height: 64, fit: BoxFit.cover))
+                                              : Image.network(v.thumbnail!, width: 96),
                                           if ((v.watchedPercent ?? 0) > 0)
                                             LinearProgressIndicator(
                                               value: v.watchedPercent! / 100,
@@ -1010,7 +1003,13 @@ class _HomePageState extends State<HomePage> {
                                         ],
                                       ),
                                     ),
-                              title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                              title: Text(
+                                v.title.isNotEmpty
+                                    ? v.title
+                                    : (v.channel ?? (v.kind == 'channel' ? 'Canal sin nombre' : 'Sin título')),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               subtitle: Text(
                                 [
                                   if (v.kind == 'playlist') 'Lista',
@@ -1032,6 +1031,74 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pestañas de las secciones del panel derecho: icono y nombre en una sola fila.
+class _SectionTabs extends StatelessWidget {
+  const _SectionTabs({required this.selected, required this.onSelect});
+
+  final String selected;
+  final void Function(String key) onSelect;
+
+  static const _tabs = [
+    ('search', 'Buscar', Icons.search),
+    ('home', 'Inicio', Icons.home_outlined),
+    ('subs', 'Suscrip.', Icons.subscriptions_outlined),
+    ('history', 'Historial', Icons.history),
+    ('library', 'Biblioteca', Icons.video_library_outlined),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          for (final (key, label, icon) in _tabs)
+            Expanded(
+              child: Tooltip(
+                message: key == 'subs' ? 'Suscripciones' : label,
+                child: InkWell(
+                  onTap: () => onSelect(key),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: 3,
+                          color: selected == key ? cs.primary : Colors.transparent,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 22, color: selected == key ? cs.primary : null),
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: selected == key ? FontWeight.bold : null,
+                              color: selected == key ? cs.primary : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

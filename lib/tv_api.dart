@@ -203,6 +203,11 @@ class TvApi {
 
     final meta = tile['metadata']?['tileMetadataRenderer'];
     final title = _text(meta?['title']) ?? '';
+    if (title.isEmpty) {
+      var raw = jsonEncode(tile);
+      if (raw.length > 1500) raw = raw.substring(0, 1500);
+      _log.info('Elemento sin título ($type): $raw');
+    }
     final lines = <String>[];
     for (final l in (meta?['lines'] as List? ?? const [])) {
       final items = l['lineRenderer']?['items'] as List? ?? const [];

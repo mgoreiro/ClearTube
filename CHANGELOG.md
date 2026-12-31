@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.0.2 — 2026-12-31
+
+- Interfaz: las secciones (Buscar, Inicio, Suscripciones, Historial, Biblioteca)
+  son ahora pestañas con icono en una sola fila, con la pestaña activa marcada.
+  Sin sesión iniciada se muestra un aviso para iniciarla.
+- Los canales se muestran con avatar redondo; si un elemento llega sin título se
+  usa el nombre del canal en su lugar.
+- Diagnóstico: los elementos de la biblioteca que llegan sin título se anotan en
+  el registro (para localizar por qué algunos canales salían en blanco).
+
 ## 1.0.1 — 2026-12-31
 
 - **Actualizaciones:** al arrancar (y desde «Acerca de → Buscar actualizaciones»)
