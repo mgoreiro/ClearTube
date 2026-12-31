@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 mgoreiro — ClearTube. Software libre bajo GPL 3.0 o posterior,
+// SIN GARANTÍA. Ver el archivo LICENSE.
+
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
+
+import 'auth.dart';
+import 'log_util.dart';
+
+/// Un vídeo de una lista (inicio, suscripciones, historial...).
+class VideoItem {
+  VideoItem({
+    this.kind = 'video',
+    required this.id,
+    required this.title,
+    this.channel,
+    this.info,
+    this.thumbnail,
+    this.duration,
+    this.watchedPercent,
+  });
+
+  /// 'video', 'playlist' o 'channel'. En listas y canales, [id] es el de la
+  /// lista o el del canal, no el de un vídeo.
+  final String kind;
+  final String id;
+  final String title;
+  final String? channel;
+
+  /// Línea de visitas y antigüedad ("12 K visualizaciones · hace 2 días").
+  final String? info;
+  final String? thumbnail;
+  final String? duration;
+
+  /// Porcentaje ya visto (0-100), si YouTube lo indica.
+  final int? watchedPercent;
+}
+
+/// Una pestaña de la navegación: en Suscripciones, cada canal es una pestaña.
+class TvTab {
+  TvTab({required this.title, required this.selected, this.continuation, this.thumbnail});
+
+  final String title;
+  final bool selected;
+  final String? continuation;
+  final String? thumbnail;
+}
+
+/// Una página de resultados: vídeos y el token para pedir la siguiente.
+class TvPage {
+  TvPage(this.videos, this.next, [this.tabs = const []]);
+
+  final List<VideoItem> videos;
+  final String? next;
+  final List<TvTab> tabs;
+}
+
+/// Consultas a YouTube con la sesión iniciada, como cliente "TV" (el único
+/// que acepta el token del login por código; ver docs). Es lo mismo que hace
+/// SmartTube en MediaServiceCore. La reproducción NO pasa por aquí: va por el
+/// cliente anónimo del extractor.
+class TvApi {
+  TvApi(this._auth, this._http);
+
+  static final _log = Logger('TvApi');
+
+  final YtAuth _auth;
+  final http.Client _http;
+
+  static const _version = '7.20240724.13.00';
+  static const _ua = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
+  static const _url = 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false';
+
+  // Identificadores de lo que se puede abrir.
+  static const home = 'FEwhat_to_watch';
+  static const subscriptions = 'FEsubscriptions';
+  static const history = 'FEhistory';
+  static const library = 'FElibrary';
+
+  Future<Map<String, dynamic>> _post(Map<String, dynamic> extra, String what) =>
+      _log.traced('browse', () async {
+        final token = await _auth.accessToken();
+        if (token == null) throw StateError('No has iniciado sesión');
+        final r = await _http.post(
+          Uri.parse(_url),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+            'User-Agent': _ua,
+            'X-Youtube-Client-Name': '7',
+            'X-Youtube-Client-Version': _version,
+          },
+          body: jsonEncode({
+            'context': {
+              'client': {
+                'clientName': 'TVHTML5',
+                'clientVersion': _version,
+                'hl': 'es',
+                'gl': 'ES',
+                'userAgent': _ua,
+              },
+            },
+            ...extra,
+          }),
+        );
+        if (r.statusCode != 200) {
+          throw StateError('YouTube respondió ${r.statusCode} al pedir $what');
+        }
+        return jsonDecode(r.body) as Map<String, dynamic>;
+      }, detail: what);
+
+  /// Primera página de una sección (Inicio, Historial...).
+  Future<TvPage> section(String browseId) async =>
+      _parse(await _post({'browseId': browseId}, browseId));
+
+  /// Siguiente página, o contenido de una pestaña, a partir de su token.
+  Future<TvPage> next(String continuation) async =>
+      _parse(await _post({'continuation': continuation}, 'continuación'));
+
+  // --- Parser --------------------------------------------------------------
+
+  static TvPage _parse(Map<String, dynamic> root) {
+    final videos = <VideoItem>[];
+    final tabs = <TvTab>[];
+    String? next;
+
+    void walk(dynamic n) {
+      if (n is Map) {
+        final tile = n['tileRenderer'];
+        if (tile is Map) {
+          final v = _tile(tile);
+          if (v != null) videos.add(v);
+          return; // dentro de un tile no hay más tiles
+        }
+        final tab = n['tabRenderer'];
+        if (tab is Map) {
+          tabs.add(TvTab(
+            title: _text(tab['title']) ?? '',
+            selected: tab['selected'] == true,
+            continuation: _continuation(tab),
+            thumbnail: _lastThumb(tab['thumbnail']),
+          ));
+          return;
+        }
+        final nc = n['nextContinuationData'];
+        if (nc is Map && nc['continuation'] is String) next ??= nc['continuation'] as String;
+        for (final v in n.values) {
+          walk(v);
+        }
+      } else if (n is List) {
+        for (final v in n) {
+          walk(v);
+        }
+      }
+    }
+
+    walk(root);
+    // En las listas con pestañas, el token de "siguiente" es el de la propia
+    // pestaña; solo valen los nextContinuationData fuera de ellas.
+    return TvPage(videos, next, tabs);
+  }
+
+  static String? _continuation(Map tab) {
+    String? found;
+    void walk(dynamic n) {
+      if (found != null) return;
+      if (n is Map) {
+        final c = n['reloadContinuationData'] ?? n['nextContinuationData'];
+        if (c is Map && c['continuation'] is String) {
+          found = c['continuation'] as String;
+          return;
+        }
+        n.values.forEach(walk);
+      } else if (n is List) {
+        n.forEach(walk);
+      }
+    }
+
+    walk(tab['content']);
+    return found;
+  }
+
+  static VideoItem? _tile(Map tile) {
+    final type = '${tile['contentType'] ?? ''}';
+    final kind = type.contains('PLAYLIST') || type.contains('MIX')
+        ? 'playlist'
+        : type.contains('CHANNEL')
+            ? 'channel'
+            : (type.contains('VIDEO') || type.contains('SHORT'))
+                ? 'video'
+                : null;
+    if (kind == null) {
+      _log.fine('Tipo de elemento ignorado: $type');
+      return null;
+    }
+    final id = tile['contentId'] as String? ??
+        tile['onSelectCommand']?['watchEndpoint']?['videoId'] as String? ??
+        tile['onSelectCommand']?['reelWatchEndpoint']?['videoId'] as String?;
+    if (id == null) return null;
+
+    final meta = tile['metadata']?['tileMetadataRenderer'];
+    final title = _text(meta?['title']) ?? '';
+    final lines = <String>[];
+    for (final l in (meta?['lines'] as List? ?? const [])) {
+      final items = l['lineRenderer']?['items'] as List? ?? const [];
+      final parts = [
+        for (final it in items)
+          if (_text(it['lineItemRenderer']?['text']) != null) _text(it['lineItemRenderer']['text'])!,
+      ];
+      if (parts.isNotEmpty) lines.add(parts.join(' · '));
+    }
+
+    final header = tile['header']?['tileHeaderRenderer'];
+    String? duration;
+    int? watched;
+    for (final o in (header?['thumbnailOverlays'] as List? ?? const [])) {
+      final t = o['thumbnailOverlayTimeStatusRenderer'];
+      if (t != null) duration = _text(t['text']);
+      final p = o['thumbnailOverlayResumePlaybackRenderer'];
+      if (p != null) watched = (p['percentDurationWatched'] as num?)?.toInt();
+    }
+    return VideoItem(
+      kind: kind,
+      id: id,
+      title: title,
+      channel: lines.isNotEmpty ? lines.first : null,
+      info: lines.length > 1 ? lines[1] : null,
+      thumbnail: _lastThumb(header?['thumbnail']),
+      duration: duration,
+      watchedPercent: watched,
+    );
+  }
+
+  static String? _text(dynamic t) {
+    if (t is! Map) return null;
+    if (t['simpleText'] is String) return t['simpleText'] as String;
+    final runs = t['runs'];
+    if (runs is List) return runs.map((r) => r['text'] ?? '').join();
+    return null;
+  }
+
+  static String? _lastThumb(dynamic t) {
+    final list = t is Map ? t['thumbnails'] : null;
+    if (list is List && list.isNotEmpty) return list.last['url'] as String?;
+    return null;
+  }
+}

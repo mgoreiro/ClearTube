@@ -1,0 +1,124 @@
+# ClearTube
+
+Cliente de YouTube sin anuncios para escritorio (Flutter + libmpv), pensado para
+poder portarse a iOS más adelante.
+
+Funciona obteniendo directamente las URLs de vídeo y audio, sin pasar por el
+reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
+
+## Estado
+
+**Versión 1.0.0.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+configurados en el proyecto pero no se han compilado ni probado: las versiones
+de macOS y Linux llegarán más adelante.
+
+- Buscar o pegar un enlace (`watch`, `youtu.be`, `shorts`, `embed`, `music.`)
+- Reproducción con libmpv, vídeo y audio separados, hasta 2160p
+- Selector de calidad que conserva la posición; pista de audio original
+- SponsorBlock: salta patrocinios, autopromoción y peticiones de suscripción
+- Inicio de sesión (código de dispositivo): Inicio, Suscripciones, Historial,
+  Biblioteca, listas y canales. La reproducción es siempre anónima.
+- Ventanas de Configuración (cliente de YouTube), Ayuda y Acerca de (con todas
+  las dependencias, sus enlaces y licencias)
+
+Limitaciones conocidas: a veces el servidor de vídeo rechaza una petición y el
+arranque tarda 10–20 s (ver el documento de VPN); el almacén seguro del token
+solo está hecho para Windows.
+
+## Instalación (Windows)
+
+Descarga `ClearTube-1.0.0-setup.exe` desde la sección
+[Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
+necesita permisos de administrador. Windows puede mostrar el aviso de
+SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar
+de todas formas».
+
+## ⚠️ VPN
+
+**Con una VPN activa YouTube bloquea las peticiones** ("Sign in to confirm
+you're not a bot"). Hay que excluir de la VPN `cleartube.exe` y `curl.exe`.
+Detalles, pruebas y qué no está comprobado en
+[docs/VPN-y-bloqueo-de-bots.md](docs/VPN-y-bloqueo-de-bots.md).
+
+## Desarrollo (Windows)
+
+Requisitos: Flutter estable y Visual Studio Build Tools 2022 con la carga
+"Desarrollo para el escritorio con C++". Activar el *Modo de desarrollador* de
+Windows (los plugins usan enlaces simbólicos).
+
+```powershell
+flutter run -d windows
+```
+
+Si `flutter run` falla con errores de `notifyListeners`/`Matrix4` dentro del SDK,
+es una caché corrupta: `flutter clean` y recompilar.
+
+## Log y diagnóstico
+
+La app escribe un log con acciones del usuario, clases, métodos (entrada, salida
+y duración), llamadas de red, mensajes de mpv y errores con su traza:
+
+```
+%APPDATA%\dev.cleartube\cleartube\logs\cleartube.log     (rota a 3 archivos de 1 MB)
+```
+
+Desde la app: icono del bicho → *Copiar diagnóstico* / *Abrir carpeta de logs*.
+
+- **Privacidad:** nunca se escriben tokens, cabeceras `Authorization`, cookies ni
+  la query de las URLs de vídeo (lleva firma e IP). Todo pasa por `redact()` en
+  `lib/log_util.dart`, con tests en `test/redact_test.dart`. Si añades un dato
+  sensible nuevo, añádelo ahí.
+- **Qué hay al arrancar:** sistema, ruta del ejecutable, qué `curl` se usa y qué
+  adaptadores de red hay activos (para detectar una VPN).
+
+### Autoprueba sin tocar la interfaz
+
+```powershell
+cleartube.exe --play=<id o enlace> --mpv-log=trace --quit-after=25
+```
+
+| Opción | Qué hace |
+|---|---|
+| `--play=` | Reproduce al arrancar. |
+| `--mpv-log=` | `error`, `warn`, `info` (por defecto), `v`, `debug`, `trace`. En `trace` se ven las cabeceras HTTP que manda mpv. |
+| `--quit-after=` | Cierra la app pasados N segundos. |
+| `--client=` | `visionos` (por defecto) o `vr` (Android VR), para comparar cómo se comporta YouTube. |
+| `--no-proxy` | mpv descarga directamente, sin el proxy local. |
+
+Después se lee el log. Es la forma rápida de reproducir un fallo.
+
+## Estructura
+
+| Archivo | Qué hace |
+|---|---|
+| `lib/extractor.dart` | Pide a YouTube las URLs de vídeo (cliente `visionos` de yt-dlp + `visitorData`). Lo más frágil del proyecto. |
+| `lib/curl_client.dart` | Cliente HTTP basado en `curl`; YouTube bloquea el de `dart:io`. |
+| `lib/sponsorblock.dart` | API de SponsorBlock (solo envía un prefijo del hash del id). |
+| `lib/main.dart` | Interfaz, reproductor y opciones de línea de comandos. |
+| `lib/auth.dart`, `lib/secure_token_store.dart` | Login por código de dispositivo (como SmartTube). El token se guarda cifrado con DPAPI en Windows; en macOS/Linux/iOS está **pendiente** el almacén seguro (hoy sin cifrar). Cerrar sesión revoca el token en Google. |
+| `lib/tv_api.dart` | Inicio, Suscripciones (cada canal es una pestaña), Historial y Biblioteca con la sesión iniciada, con paginación. Solo datos de la cuenta: **la reproducción sigue siendo anónima**. |
+| `lib/media_proxy.dart` | Proxy local con curl para la descarga (ver docs/VPN-y-bloqueo-de-bots.md). |
+| `lib/app_log.dart`, `lib/log_util.dart` | Log a archivo; `log_util` es Dart puro (usable desde `tool/` con `dart run`). |
+| `third_party/curl/` | `curl` empaquetado y su licencia. |
+
+## Cuando deja de funcionar
+
+1. Descarta la VPN (ver documento anterior).
+2. Compara con yt-dlp: `yt-dlp -v -F <url>` indica qué cliente usa.
+3. Copia la definición de ese cliente desde
+   `yt_dlp/extractor/youtube/_base.py` a `lib/extractor.dart`.
+
+## Licencia
+
+ClearTube es software libre bajo la **GNU GPL 3.0 o posterior**
+(`GPL-3.0-or-later`): texto completo en [LICENSE](LICENSE). Por qué esa licencia
+es compatible con todo lo que se distribuye, y sus límites (App Store de iOS),
+en [docs/LICENCIAS.md](docs/LICENCIAS.md).
+
+Los componentes de terceros (libmpv/FFmpeg, curl, LibreSSL, ANGLE, Flutter y los
+81 paquetes Dart) mantienen sus propias licencias; la lista completa con
+enlaces está en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) y dentro de la
+app (Acerca de → Dependencias y licencias).
+
+No se ha copiado código de SmartTube (GPL-3): solo se estudió cómo funciona la
+API de YouTube. ClearTube no está afiliado ni respaldado por YouTube ni Google.

@@ -1,0 +1,1004 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 mgoreiro — ClearTube. Software libre bajo GPL 3.0 o posterior,
+// SIN GARANTÍA. Ver el archivo LICENSE.
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:logging/logging.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+import 'about.dart';
+import 'app_log.dart';
+import 'open_url.dart';
+import 'auth.dart';
+import 'curl_client.dart';
+import 'secure_token_store.dart';
+import 'settings.dart';
+import 'tv_api.dart';
+import 'extractor.dart';
+import 'media_proxy.dart';
+import 'sponsorblock.dart';
+
+/// Opciones de línea de comandos, pensadas para diagnóstico y pruebas:
+///   --play=<id o enlace>   reproduce al arrancar, sin tocar la interfaz
+///   --mpv-log=<nivel>      error|warn|info|v|debug|trace (por defecto: info)
+///   --quit-after=<segundos> cierra la app sola pasado ese tiempo
+class LaunchOptions {
+  LaunchOptions(List<String> args) {
+    String? value(String name) {
+      for (final a in args) {
+        if (a.startsWith('--$name=')) return a.substring(name.length + 3);
+      }
+      return null;
+    }
+
+    // --mpv-opt=nombre=valor (repetible): fija propiedades de mpv para probar.
+    mpvOpts = [
+      for (final a in args)
+        if (a.startsWith('--mpv-opt=') && a.indexOf('=', 10) > 10)
+          MapEntry(a.substring(10, a.indexOf('=', 10)), a.substring(a.indexOf('=', 10) + 1)),
+    ];
+    noProxy = args.contains('--no-proxy');
+    clientOverride = value('client');
+    play = value('play');
+    mpvLog = value('mpv-log');
+    final q = int.tryParse(value('quit-after') ?? '');
+    quitAfter = q == null ? null : Duration(seconds: q);
+  }
+
+  late final List<MapEntry<String, String>> mpvOpts;
+  late final bool noProxy;
+  late final String? clientOverride;
+  late final String? play;
+  late final String? mpvLog;
+  late final Duration? quitAfter;
+
+  MPVLogLevel get mpvLevel => switch (mpvLog) {
+        'error' => MPVLogLevel.error,
+        'warn' => MPVLogLevel.warn,
+        'v' => MPVLogLevel.v,
+        'debug' => MPVLogLevel.debug,
+        'trace' => MPVLogLevel.trace,
+        _ => MPVLogLevel.info,
+      };
+}
+
+/// mpv no pudo abrir la URL del vídeo (p. ej. googlevideo respondió 403).
+class PlaybackOpenException implements Exception {
+  PlaybackOpenException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+void main(List<String> args) {
+  final options = LaunchOptions(args);
+  // runZonedGuarded recoge los errores asíncronos que nadie capturó.
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    await AppLog.init();
+    final log = Logger('App');
+    if (args.isNotEmpty) log.info('Argumentos: ${args.join(' ')}');
+
+    // Errores del framework de Flutter (build, layout, gestos...).
+    FlutterError.onError = (details) {
+      log.severe('FlutterError: ${details.exceptionAsString()}',
+          details.exception, details.stack);
+      FlutterError.presentError(details);
+    };
+    // Errores de la plataforma que no pasan por la zona.
+    PlatformDispatcher.instance.onError = (error, stack) {
+      log.severe('Error no capturado (plataforma)', error, stack);
+      return true;
+    };
+
+    MediaKit.ensureInitialized();
+    registerNativeLicenses();
+    final quit = options.quitAfter;
+    if (quit != null) {
+      Timer(quit, () {
+        log.info('--quit-after: cerrando la app');
+        exit(0);
+      });
+    }
+    runApp(ClearTubeApp(options: options));
+  }, (error, stack) {
+    Logger('App').severe('Error no capturado (zona)', error, stack);
+  });
+}
+
+class ClearTubeApp extends StatelessWidget {
+  const ClearTubeApp({super.key, required this.options});
+
+  final LaunchOptions options;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'ClearTube',
+        theme: ThemeData.dark(useMaterial3: true),
+        home: HomePage(options: options),
+      );
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.options});
+
+  final LaunchOptions options;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static final _log = Logger('UI');
+  static final _mpvLog = Logger('mpv');
+
+  final _extractor = Extractor();
+
+  /// En escritorio, mpv no descarga de googlevideo directamente sino a través
+  /// de un proxy local que usa curl (ver lib/media_proxy.dart).
+  final _settings = AppSettings();
+  final _proxy = MediaProxy();
+  late final bool _useProxy = !widget.options.noProxy &&
+      (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+  Future<void>? _proxyReady;
+  // Nivel "info" de mpv: cuenta qué códec y decodificador elige, qué pista de
+  // audio carga y por qué falla una URL. Imprescindible para diagnosticar.
+  late final _player = Player(
+    configuration: PlayerConfiguration(logLevel: widget.options.mpvLevel),
+  );
+  late final _controller = VideoController(_player);
+  final _query = TextEditingController();
+
+  // --- Cuenta y listas ---
+  final _auth = YtAuth(SecureTokenStore());
+  late final _tv = TvApi(
+    _auth,
+    (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+        ? CurlHttpClient()
+        : http.Client(),
+  );
+  bool _loggedIn = false;
+
+  /// Lo que muestra el panel derecho: 'search', 'home', 'subs' o 'history'.
+  String _section = 'search';
+  List<VideoItem> _feed = [];
+  String? _feedNext;
+  bool _feedLoading = false;
+  List<TvTab> _subTabs = [];
+  int _subTab = 0;
+
+  /// Lista o canal abierto desde otra sección (se vuelve con la flecha).
+  String? _collectionTitle;
+  String _backSection = 'home';
+  String _status = 'Busca un vídeo o pega un enlace de YouTube';
+  bool _busy = false;
+
+  /// Calidades del vídeo actual y la que está sonando.
+  StreamSet? _streams;
+  int? _currentHeight;
+
+  /// Calidad que se pide al abrir un vídeo nuevo (se recuerda entre vídeos).
+  int _preferredHeight = 1080;
+
+  // SponsorBlock
+  final _sb = SponsorBlock();
+  List<SkipSegment> _segments = [];
+  String? _videoId;
+  bool _skipEnabled = true;
+  bool _skipping = false;
+  StreamSubscription<Duration>? _positionSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _positionSub = _player.stream.position.listen(_onPosition);
+
+    _settings.load().then((_) {
+      // --client= de la línea de comandos manda sobre lo guardado (sin guardarlo).
+      final o = widget.options.clientOverride;
+      if (o != null) Extractor.client = o;
+      _log.info('Cliente de YouTube en uso: ${Extractor.client}');
+    });
+    _auth.load().then((_) {
+      if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
+    });
+    if (_useProxy) _proxyReady = _proxy.start();
+    _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
+
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      for (final o in widget.options.mpvOpts) {
+        _log.info('Opción de mpv: ${o.key}=${o.value}');
+        unawaited(native.setProperty(o.key, o.value));
+      }
+    }
+
+    // Autoprueba por línea de comandos (--play=...), sin tocar la interfaz.
+    final auto = widget.options.play;
+    if (auto != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final id = _extractor.videoIdFromLink(auto) ?? auto;
+        _log.info('Autoprueba: reproducir $id');
+        _playId(id, 'autoprueba');
+      });
+    }
+    // Errores propios de mpv (códec, red, etc.) visibles en la barra de estado.
+    _player.stream.error.listen((e) {
+      _mpvLog.severe('Error del reproductor: $e');
+      // Si falla la descarga, interesa saber si había una VPN activa.
+      AppLog.logNetworkInterfaces('tras error de mpv');
+      if (mounted) setState(() => _status = 'Error del reproductor: $e');
+    });
+    // Todo lo que cuenta mpv por su cuenta.
+    _player.stream.log.listen((l) {
+      final msg = '[${l.prefix}] ${l.text.trimRight()}';
+      switch (l.level) {
+        // "overflow" = mpv avisa de que se le acumularon mensajes (solo en
+        // trace); no es un error real y llega a miles.
+        case _ when l.prefix == 'overflow':
+          _mpvLog.fine(msg);
+        case 'fatal' || 'error':
+          _mpvLog.severe(msg);
+        case 'warn':
+          _mpvLog.warning(msg);
+        default:
+          _mpvLog.fine(msg);
+      }
+    });
+    // Cambios de estado del reproductor, para reconstruir qué pasó.
+    _player.stream.playing.listen((v) => _mpvLog.info('playing = $v'));
+    _player.stream.buffering.listen((v) => _mpvLog.info('buffering = $v'));
+    _player.stream.completed.listen((v) {
+      if (v) _mpvLog.info('reproducción completada');
+    });
+    _player.stream.tracks.listen((t) => _mpvLog.info(
+        'pistas: ${t.video.length} de vídeo, ${t.audio.length} de audio'));
+    _player.stream.width.listen((w) => _mpvLog.info('tamaño de vídeo: $w x ${_player.state.height}'));
+  }
+
+  @override
+  void dispose() {
+    _positionSub?.cancel();
+    _sb.dispose();
+    _player.dispose();
+    _extractor.dispose();
+    unawaited(_proxy.stop());
+    super.dispose();
+  }
+
+  /// Si el texto es un enlace de YouTube se reproduce; si no, se busca.
+  Future<void> _submit() async {
+    final text = _query.text.trim();
+    if (text.isEmpty) return;
+    final id = _extractor.videoIdFromLink(text);
+    _log.info('Acción: enviar texto → ${id != null ? 'enlace de vídeo $id' : 'búsqueda'}');
+    if (id != null) {
+      await _playId(id, 'enlace ($id)');
+    } else {
+      await _search(text);
+    }
+  }
+
+  Future<void> _search(String text) async {
+    setState(() {
+      _busy = true;
+      _status = 'Buscando…';
+    });
+    try {
+      final r = await _extractor.search(text);
+      setState(() {
+        _section = 'search';
+        _feedNext = null;
+        _feed = [
+          for (final v in r)
+            VideoItem(
+              id: v.id.value,
+              title: v.title,
+              channel: v.author,
+              thumbnail: v.thumbnails.mediumResUrl,
+              duration: _fmt(v.duration),
+            ),
+        ];
+        _status = '${r.length} resultados';
+      });
+    } catch (e) {
+      // El detalle y la traza ya los registró el extractor.
+      setState(() => _status = 'Error de búsqueda: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _playId(String id, String title) async {
+    _log.info('Acción: reproducir $id');
+    setState(() {
+      _busy = true;
+      _status = 'Resolviendo "$title"…';
+    });
+    try {
+      await _log.traced('playId', () async {
+        _segments = [];
+        _videoId = id;
+        unawaited(_loadSegments(id)); // En paralelo: no retrasa la reproducción.
+        await _openWithRetry(id, height: _preferredHeight);
+      }, detail: id);
+    } catch (e) {
+      // _log.traced ya registró el error con su traza.
+      setState(() => _status = 'Error al reproducir: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 1:02:03 o 17:45; "directo" si no hay duración.
+  String _fmt(Duration? d) {
+    if (d == null) return 'directo';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return d.inHours > 0
+        ? '${d.inHours}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}'
+        : '${d.inMinutes}:${two(d.inSeconds % 60)}';
+  }
+
+  Future<void> _loadSegments(String id) async {
+    try {
+      final segs = await _sb.segments(id);
+      // Se descarta si mientras tanto se abrió otro vídeo.
+      _log.info('SponsorBlock: ${segs.length} tramos para $id');
+      if (mounted && _videoId == id) setState(() => _segments = segs);
+    } catch (e) {
+      // SponsorBlock es opcional: si falla, el vídeo se ve entero.
+      _log.warning('SponsorBlock no disponible para $id: $e');
+    }
+  }
+
+  /// Salta el tramo en el que se encuentre la reproducción, si lo hay.
+  void _onPosition(Duration p) {
+    if (!_skipEnabled || _skipping || _segments.isEmpty) return;
+    for (final seg in _segments) {
+      // Margen final de 0,5 s: evita saltar si el usuario ya está saliendo.
+      if (p >= seg.start && p < seg.end - const Duration(milliseconds: 500)) {
+        _skipping = true;
+        _log.info('SponsorBlock: salto de ${seg.label} '
+            '${seg.start.inSeconds}s → ${seg.end.inSeconds}s');
+        _player.seek(seg.end).whenComplete(() => _skipping = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                  'Saltado: ${seg.label} (${(seg.end - seg.start).inSeconds} s)'),
+            ));
+        }
+        return;
+      }
+    }
+  }
+
+  static const _maxAttempts = 3;
+
+  /// Pide las URLs y las abre en mpv. Si mpv no consigue abrirlas (googlevideo
+  /// responde 403 de forma intermitente, ~1 de cada 3 intentos observados el
+  /// 2026-12-31, sin causa identificada), se pide una URL nueva y se reintenta,
+  /// como hace yt-dlp. [first] permite reutilizar las URLs ya obtenidas en el
+  /// primer intento (cambio de calidad).
+  Future<void> _openWithRetry(String id,
+      {required int height, Duration? resumeAt, StreamSet? first}) async {
+    for (var attempt = 1;; attempt++) {
+      final set = (attempt == 1 ? first : null) ?? await _extractor.fetch(id);
+      _streams = set;
+      try {
+        await _load(set.pick(height), resumeAt: resumeAt);
+        if (attempt > 1) _log.info('Reproducción conseguida en el intento $attempt');
+        return;
+      } on PlaybackOpenException catch (e) {
+        // ¿Es la URL o es mpv? curl pide la misma URL y lo dice el log.
+        final code = await _extractor.probeUrl(set.pick(height).videoUrl);
+        _log.warning('Diagnóstico: curl sobre la misma URL que rechazó mpv → HTTP $code');
+        if (attempt >= _maxAttempts) {
+          _log.severe('mpv no pudo abrir la URL tras $attempt intentos: $e');
+          rethrow;
+        }
+        _log.warning('mpv no pudo abrir la URL (intento $attempt/$_maxAttempts): $e '
+            '→ pido una URL nueva');
+        if (mounted) setState(() => _status = 'Reintentando ($attempt/$_maxAttempts)…');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+  }
+
+  /// Abre un stream. Si [resumeAt] no es null, continúa desde esa posición
+  /// (para cambiar de calidad sin perder el punto del vídeo).
+  /// Lanza [PlaybackOpenException] si mpv no logra abrir el vídeo.
+  Future<void> _load(ResolvedStream s, {Duration? resumeAt}) =>
+      _log.traced('load', () async {
+        // Se escucha ANTES de abrir: el error o la duración pueden llegar
+        // enseguida. Gana lo primero que ocurra, sin esperar 20 s a ciegas.
+        final outcome = Completer<String?>(); // null = vídeo abierto; texto = error
+        final subs = <StreamSubscription<dynamic>>[
+          _player.stream.error.listen((e) {
+            if (!outcome.isCompleted) outcome.complete(e);
+          }),
+          _player.stream.duration.listen((d) {
+            if (d > Duration.zero && !outcome.isCompleted) outcome.complete(null);
+          }),
+        ];
+        var videoUrl = s.videoUrl;
+        var audioUrl = s.audioUrl;
+        if (_useProxy) {
+          await _proxyReady;
+          videoUrl = _proxy.register(videoUrl);
+          if (audioUrl != null) audioUrl = _proxy.register(audioUrl);
+        }
+        try {
+          await _player.open(Media(videoUrl));
+          final failure = await outcome.future.timeout(
+            const Duration(seconds: 20),
+            onTimeout: () => 'sin respuesta de mpv en 20 s',
+          );
+          if (failure != null) throw PlaybackOpenException(failure);
+        } finally {
+          for (final sub in subs) {
+            sub.cancel();
+          }
+        }
+
+        final audio = audioUrl;
+        final native = _player.platform;
+        if (audio != null && native is NativePlayer) {
+          // El audio va en un stream aparte: se añade cuando el vídeo ya está
+          // cargado (open() reinicia el estado y descartaría una opción previa).
+          await native.command(['audio-add', audio, 'select']);
+          _log.info('Audio añadido a mpv');
+        } else if (audio != null) {
+          _log.warning('Hay audio separado pero el reproductor no es NativePlayer');
+        }
+        if (resumeAt != null && resumeAt > Duration.zero) {
+          await _player.seek(resumeAt);
+        }
+        setState(() {
+          _currentHeight = s.height;
+          _status = 'Reproduciendo ${s.label} · sin anuncios';
+        });
+      }, detail: '${s.label}${resumeAt != null ? ' desde ${resumeAt.inSeconds}s' : ''}');
+
+  Future<void> _changeQuality(int height) async {
+    final set = _streams;
+    if (set == null || height == _currentHeight) return;
+    final pos = _player.state.position;
+    final wasPlaying = _player.state.playing;
+    _preferredHeight = height;
+    _log.info('Acción: cambiar calidad ${_currentHeight}p → ${height}p');
+    setState(() {
+      _busy = true;
+      _status = 'Cambiando a ${height}p…';
+    });
+    try {
+      await _openWithRetry(_videoId!, height: height, resumeAt: pos, first: set);
+      if (!wasPlaying) await _player.pause();
+    } catch (e) {
+      setState(() => _status = 'Error al cambiar de calidad: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Copia al portapapeles las últimas líneas del log (ya sin datos sensibles).
+  // --- Cuenta ---------------------------------------------------------
+
+  Future<void> _login() async {
+    _log.info('Acción: iniciar sesión');
+    try {
+      final code = await _auth.startLogin();
+      var cancelled = false;
+      if (!mounted) return;
+      unawaited(showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Iniciar sesión'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('1. Abre esta dirección en tu navegador:'),
+              SelectableText(code.verificationUrl,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              const Text('2. Introduce este código:'),
+              SelectableText(code.userCode,
+                  style: const TextStyle(fontSize: 32, letterSpacing: 4)),
+              const SizedBox(height: 12),
+              const Text('Esperando a que lo autorices…'),
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Clipboard.setData(ClipboardData(text: code.userCode)),
+              child: const Text('Copiar código'),
+            ),
+            TextButton(
+              onPressed: () => openUrl(code.verificationUrl),
+              child: const Text('Abrir navegador'),
+            ),
+            TextButton(
+              onPressed: () {
+                cancelled = true;
+                Navigator.of(ctx).pop();
+              },
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      ));
+      await _auth.completeLogin(code, isCancelled: () => cancelled);
+      if (mounted && !cancelled) Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
+      if (_loggedIn) await _openSection('home');
+    } catch (e, st) {
+      _log.warning('Login fallido o cancelado', e, st);
+      if (mounted) setState(() => _status = 'Login: $e');
+    }
+  }
+
+  Future<void> _logout() async {
+    _log.info('Acción: cerrar sesión');
+    await _auth.logout();
+    if (!mounted) return;
+    setState(() {
+      _loggedIn = false;
+      _section = 'search';
+      _feed = [];
+      _feedNext = null;
+      _subTabs = [];
+    });
+  }
+
+  // --- Listas de la cuenta -----------------------------------------------
+
+  Future<void> _openSection(String section) async {
+    _log.info('Acción: abrir sección $section');
+    setState(() {
+      _section = section;
+      _feed = [];
+      _feedNext = null;
+      _feedLoading = true;
+    });
+    try {
+      if (section == 'subs') {
+        final p = await _tv.section(TvApi.subscriptions);
+        _subTabs = p.tabs;
+        _subTab = 0;
+        if (_subTabs.isNotEmpty && _subTabs.first.continuation != null) {
+          final q = await _tv.next(_subTabs.first.continuation!);
+          _applyPage(q, replace: true);
+        }
+      } else {
+        final p = await _tv.section(switch (section) {
+          'home' => TvApi.home,
+          'library' => TvApi.library,
+          _ => TvApi.history,
+        });
+        _applyPage(p, replace: true);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Error al cargar: $e');
+    } finally {
+      if (mounted) setState(() => _feedLoading = false);
+    }
+  }
+
+  /// Abre una lista de reproducción o un canal.
+  Future<void> _openCollection(VideoItem item) async {
+    _log.info('Acción: abrir ${item.kind} "${item.title}"');
+    setState(() {
+      if (_section != 'collection') _backSection = _section;
+      _section = 'collection';
+      _collectionTitle = item.title;
+      _feed = [];
+      _feedNext = null;
+      _feedLoading = true;
+    });
+    try {
+      final id = item.kind == 'playlist' ? 'VL${item.id}' : item.id;
+      _applyPage(await _tv.section(id), replace: true);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Error al abrir "${item.title}": $e');
+    } finally {
+      if (mounted) setState(() => _feedLoading = false);
+    }
+  }
+
+  Future<void> _openSubTab(int i) async {
+    final t = _subTabs[i];
+    if (t.continuation == null) return;
+    setState(() {
+      _subTab = i;
+      _feed = [];
+      _feedNext = null;
+      _feedLoading = true;
+    });
+    try {
+      _applyPage(await _tv.next(t.continuation!), replace: true);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Error al cargar el canal: $e');
+    } finally {
+      if (mounted) setState(() => _feedLoading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final n = _feedNext;
+    if (n == null || _feedLoading) return;
+    setState(() => _feedLoading = true);
+    try {
+      _applyPage(await _tv.next(n), replace: false);
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Error al cargar más: $e');
+    } finally {
+      if (mounted) setState(() => _feedLoading = false);
+    }
+  }
+
+  void _applyPage(TvPage p, {required bool replace}) {
+    if (!mounted) return;
+    final seen = replace ? <String>{} : {for (final v in _feed) v.id};
+    setState(() {
+      _feed = [
+        if (!replace) ..._feed,
+        for (final v in p.videos)
+          if (seen.add(v.id)) v,
+      ];
+      _feedNext = p.next;
+    });
+  }
+
+  Future<void> _openSettings() async {
+    _log.info('Acción: abrir configuración');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Configuración'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Cliente de YouTube para reproducir',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                RadioGroup<String>(
+                  groupValue: _settings.client,
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    _settings.client = v;
+                    await _settings.save();
+                    setLocal(() {});
+                  },
+                  child: Column(
+                    children: [
+                      for (final e in AppSettings.clients.entries)
+                        RadioListTile<String>(
+                          value: e.key,
+                          title: Text(e.value.$1),
+                          subtitle: Text(e.value.$2),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'El cambio se aplica al abrir el siguiente vídeo.',
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cerrar')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copyDiagnostics() async {
+    _log.info('Acción: copiar diagnóstico');
+    await Clipboard.setData(ClipboardData(text: AppLog.tail(lines: 300)));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(const SnackBar(
+        content: Text('Diagnóstico copiado (últimas 300 líneas del log)'),
+      ));
+  }
+
+  Future<void> _openLogFolder() async {
+    final dir = AppLog.logDir;
+    _log.info('Acción: abrir carpeta de logs (${dir?.path})');
+    if (dir == null) return;
+    final cmd = Platform.isWindows ? 'explorer' : (Platform.isMacOS ? 'open' : 'xdg-open');
+    try {
+      await Process.start(cmd, [dir.path]);
+    } catch (e, s) {
+      _log.warning('No se pudo abrir la carpeta de logs', e, s);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _query,
+          onSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(
+            hintText: 'Buscar en YouTube o pegar un enlace',
+            border: InputBorder.none,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: _skipEnabled
+                ? 'SponsorBlock activado (clic para desactivar)'
+                : 'SponsorBlock desactivado (clic para activar)',
+            icon: Icon(_skipEnabled ? Icons.fast_forward : Icons.fast_forward_outlined),
+            color: _skipEnabled ? Colors.greenAccent : null,
+            onPressed: () {
+              setState(() => _skipEnabled = !_skipEnabled);
+              _log.info('Acción: SponsorBlock ${_skipEnabled ? 'activado' : 'desactivado'}');
+            },
+          ),
+          IconButton(icon: const Icon(Icons.search), onPressed: _submit),
+          IconButton(
+            tooltip: 'Ayuda',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => showHelpClearTube(context),
+          ),
+          IconButton(
+            tooltip: 'Acerca de ClearTube',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showAboutClearTube(context),
+          ),
+          IconButton(
+            tooltip: 'Configuración',
+            icon: const Icon(Icons.settings),
+            onPressed: _openSettings,
+          ),
+          if (_loggedIn)
+            PopupMenuButton<String>(
+              tooltip: 'Cuenta',
+              icon: const Icon(Icons.account_circle),
+              onSelected: (_) => _logout(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'logout', child: Text('Cerrar sesión')),
+              ],
+            )
+          else
+            IconButton(
+              tooltip: 'Iniciar sesión',
+              icon: const Icon(Icons.account_circle_outlined),
+              onPressed: _login,
+            ),
+          PopupMenuButton<String>(
+            tooltip: 'Diagnóstico',
+            icon: const Icon(Icons.bug_report_outlined),
+            onSelected: (v) => v == 'copy' ? _copyDiagnostics() : _openLogFolder(),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'copy', child: Text('Copiar diagnóstico')),
+              PopupMenuItem(value: 'open', child: Text('Abrir carpeta de logs')),
+            ],
+          ),
+        ],
+        bottom: _busy
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(),
+              )
+            : null,
+      ),
+      body: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Column(
+              children: [
+                Expanded(child: Video(controller: _controller)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(_status, overflow: TextOverflow.ellipsis),
+                      ),
+                      if (_segments.isNotEmpty) ...[
+                        Tooltip(
+                          message: _skipEnabled
+                              ? 'Se saltarán automáticamente'
+                              : 'SponsorBlock desactivado',
+                          child: Text(
+                            '${_segments.length} tramos',
+                            style: TextStyle(
+                              color: _skipEnabled ? Colors.greenAccent : Colors.grey,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                      ],
+                      if (_streams != null && _currentHeight != null) ...[
+                        const Icon(Icons.high_quality, size: 18),
+                        const SizedBox(width: 6),
+                        DropdownButton<int>(
+                          value: _streams!.heights.contains(_currentHeight)
+                              ? _currentHeight
+                              : null,
+                          underline: const SizedBox.shrink(),
+                          items: [
+                            for (final h in _streams!.heights)
+                              DropdownMenuItem(value: h, child: Text('${h}p')),
+                          ],
+                          onChanged: _busy ? null : (h) => _changeQuality(h!),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (_loggedIn && _streams?.channelId != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.account_circle_outlined, size: 18),
+                      label: Text('Ir al canal · ${_streams!.channelName ?? ''}',
+                          overflow: TextOverflow.ellipsis),
+                      onPressed: () => _openCollection(VideoItem(
+                        kind: 'channel',
+                        id: _streams!.channelId!,
+                        title: _streams!.channelName ?? 'Canal',
+                      )),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 400,
+            child: Column(
+              children: [
+                if (_loggedIn)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final e in const {
+                          'search': 'Búsqueda',
+                          'home': 'Inicio',
+                          'subs': 'Suscripciones',
+                          'history': 'Historial',
+                          'library': 'Biblioteca',
+                        }.entries)
+                          ChoiceChip(
+                            label: Text(e.value),
+                            selected: _section == e.key,
+                            onSelected: (_) =>
+                                e.key == 'search' ? setState(() => _section = 'search') : _openSection(e.key),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (_section == 'collection')
+                  ListTile(
+                    dense: true,
+                    leading: IconButton(
+                      tooltip: 'Volver',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => _backSection == 'search'
+                          ? setState(() => _section = 'search')
+                          : _openSection(_backSection),
+                    ),
+                    title: Text(_collectionTitle ?? '',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                if (_section == 'subs' && _subTabs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButton<int>(
+                      isExpanded: true,
+                      value: _subTab,
+                      items: [
+                        for (var i = 0; i < _subTabs.length; i++)
+                          DropdownMenuItem(
+                            value: i,
+                            child: Text(
+                              i == 0 ? 'Todas las suscripciones' : _subTabs[i].title,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (i) => _openSubTab(i!),
+                    ),
+                  ),
+                Expanded(
+                  child: _feed.isEmpty && !_feedLoading
+                      ? Center(
+                          child: Text(
+                            _section == 'search'
+                                ? 'Sin resultados todavía'
+                                : 'No hay vídeos en esta sección',
+                            style: const TextStyle(color: Colors.grey),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: _feed.length + (_feedNext != null || _feedLoading ? 1 : 0),
+                          itemBuilder: (_, i) {
+                            if (i == _feed.length) {
+                              // Final de la lista: botón o indicador de carga.
+                              return Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Center(
+                                  child: _feedLoading
+                                      ? const CircularProgressIndicator()
+                                      : OutlinedButton(
+                                          onPressed: _loadMore,
+                                          child: const Text('Cargar más'),
+                                        ),
+                                ),
+                              );
+                            }
+                            final v = _feed[i];
+                            return ListTile(
+                              leading: v.thumbnail == null
+                                  ? const SizedBox(width: 96)
+                                  : SizedBox(
+                                      width: 96,
+                                      child: Stack(
+                                        alignment: Alignment.bottomCenter,
+                                        children: [
+                                          Image.network(v.thumbnail!, width: 96),
+                                          if ((v.watchedPercent ?? 0) > 0)
+                                            LinearProgressIndicator(
+                                              value: v.watchedPercent! / 100,
+                                              minHeight: 3,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                              title: Text(v.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                              subtitle: Text(
+                                [
+                                  if (v.kind == 'playlist') 'Lista',
+                                  if (v.kind == 'channel') 'Canal',
+                                  if (v.channel != null) v.channel!,
+                                  if (v.info != null) v.info!,
+                                  if (v.duration != null) v.duration!,
+                                ].join(' · '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () => v.kind == 'video'
+                                  ? _playId(v.id, v.title)
+                                  : _openCollection(v),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

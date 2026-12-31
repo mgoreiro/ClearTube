@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 mgoreiro — ClearTube. Software libre bajo GPL 3.0 o posterior,
+// SIN GARANTÍA. Ver el archivo LICENSE.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:logging/logging.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'extractor.dart';
+
+/// Ajustes de la app, guardados en `settings.json` (carpeta de datos de la app).
+/// No contiene secretos: el token de la cuenta va aparte y cifrado.
+class AppSettings {
+  static final _log = Logger('Ajustes');
+
+  /// Clientes de YouTube entre los que se puede elegir para reproducir.
+  static const clients = {
+    'visionos': (
+      'visionOS (recomendado)',
+      'El que usa yt-dlp. Es el que mejor se ha comportado en las pruebas.',
+    ),
+    'vr': (
+      'Android VR',
+      'Alternativa si visionOS deja de funcionar. En las pruebas dio más '
+          'errores 403 y arranques más lentos.',
+    ),
+  };
+
+  String client = 'visionos';
+
+  Future<File> _file() async {
+    final dir = await getApplicationSupportDirectory();
+    return File('${dir.path}${Platform.pathSeparator}settings.json');
+  }
+
+  Future<void> load() async {
+    try {
+      final f = await _file();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        final c = j['client'] as String?;
+        if (c != null && clients.containsKey(c)) client = c;
+      }
+      _log.info('Ajustes cargados: cliente=$client');
+    } catch (e) {
+      _log.warning('No se pudieron leer los ajustes (se usan los de fábrica): $e');
+    }
+    Extractor.client = client;
+  }
+
+  Future<void> save() async {
+    Extractor.client = client;
+    try {
+      final f = await _file();
+      await f.parent.create(recursive: true);
+      await f.writeAsString(jsonEncode({'client': client}));
+      _log.info('Ajustes guardados: cliente=$client');
+    } catch (e) {
+      _log.warning('No se pudieron guardar los ajustes: $e');
+    }
+  }
+}
