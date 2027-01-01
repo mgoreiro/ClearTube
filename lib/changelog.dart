@@ -28,7 +28,8 @@ List<ChangelogRelease> parseChangelog(String markdown) {
   String? version;
   var entries = <ChangelogEntry>[];
   void close() {
-    if (version != null) out.add(ChangelogRelease(version!, entries));
+    final v = version;
+    if (v != null) out.add(ChangelogRelease(v, entries));
   }
 
   for (final raw in markdown.split('\n')) {
