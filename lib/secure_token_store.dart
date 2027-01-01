@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 mgoreiro — ClearTube. Software libre bajo GPL 3.0 o posterior,
+// Copyright (C) 2026 Miguel González Oreiro — ClearTube. Software libre bajo GPL 3.0 o posterior,
 // SIN GARANTÍA. Ver el archivo LICENSE.
 
 import 'dart:convert';

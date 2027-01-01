@@ -1,8 +1,9 @@
 # Cambios
 
-## 1.0.4
+## 1.1.0
 
 - Corregido: los avatares de los canales no se cargaban (URLs sin `https:`), lo que inundaba el log de errores y bloqueaba la interfaz y el proxy local, y la reproducción fallaba.
+- El desarrollador en Acerca de pasa a ser Miguel González Oreiro.
 - Los nombres de pestañas de canal sin título se toman de la etiqueta de accesibilidad.
 - Menos CPU: se prefiere H.264 (con aceleración por hardware) antes que VP9/AV1, que se decodificaban por CPU.
 - El proxy local pide trozos de 4 MB (antes 1 MB) para reducir cortes.

@@ -7,7 +7,7 @@ asesoramiento jurídico; es el razonamiento técnico detrás de la decisión.
 
 ClearTube se publica bajo **GNU GPL 3.0 o posterior** (`GPL-3.0-or-later`).
 Texto en [`LICENSE`](../LICENSE). El copyright del código propio es de su autor
-(mgoreiro).
+(Miguel González Oreiro).
 
 ## ¿Se incumple algo con GPL? No
 

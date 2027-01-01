@@ -5,8 +5,8 @@
 ; SPDX-License-Identifier: GPL-3.0-or-later
 
 #define AppName "ClearTube"
-#define AppVersion "1.0.4"
-#define AppPublisher "mgoreiro"
+#define AppVersion "1.1.0"
+#define AppPublisher "Miguel González Oreiro"
 #define AppUrl "https://github.com/mgoreiro/ClearTube"
 #ifndef VcRedist
   #error Falta -DVcRedist=<ruta a Microsoft.VC143.CRT\x64>
