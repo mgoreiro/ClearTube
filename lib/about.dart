@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_info.dart';
+import 'changelog.dart';
 import 'dependencies.g.dart';
 import 'native_components.dart';
 import 'open_url.dart';
@@ -118,6 +119,12 @@ Future<void> showAboutClearTube(BuildContext context, {VoidCallback? onCheckUpda
               },
               child: const Text('Buscar actualizaciones'),
             ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).push(
+              MaterialPageRoute<void>(builder: (_) => const ChangelogPage()),
+            ),
+            child: const Text('Registro de cambios'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(ctx).push(
               MaterialPageRoute<void>(builder: (_) => const DependenciesPage()),

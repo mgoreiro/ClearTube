@@ -8,7 +8,7 @@ reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
 
 ## Estado
 
-**Versión 1.4.0.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+**Versión 2.0.0.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
 configurados en el proyecto pero no se han compilado ni probado: las versiones
 de macOS y Linux llegarán más adelante.
 
@@ -37,7 +37,7 @@ solo está hecho para Windows.
 
 ## Instalación (Windows)
 
-Descarga `ClearTube-1.4.0-setup.exe` desde la sección
+Descarga `ClearTube-2.0.0-setup.exe` desde la sección
 [Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
 necesita permisos de administrador. Windows puede mostrar el aviso de
 SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar
@@ -118,6 +118,7 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 | `lib/intro.dart` | Logotipo (dibujado en código) e intro al abrir; el audio está en `assets/intro.wav`. |
 | `lib/bug_report.dart` | Ventana «Informar de un problema» y construcción del texto de la incidencia (con `redact()`). |
 | `lib/window_state.dart` | Guarda y restaura tamaño, posición y maximizado de la ventana (`window.json`). |
+| `lib/changelog.dart` | Lee `CHANGELOG.md` (incluido en la app) y muestra el «Registro de cambios» de «Acerca de». |
 | `lib/resume_store.dart` | Recuerda por dónde ibas en cada vídeo (`resume.json`, solo en local). |
 | `lib/play_queue.dart` | Cola de reproducción: la lista de la que se eligió el vídeo. |
 | `lib/stall_monitor.dart` | Detecta cortes repetidos y elige la calidad inferior. |

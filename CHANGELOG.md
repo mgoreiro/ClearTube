@@ -1,26 +1,27 @@
 # Cambios
 
-## 1.4.0
+## 2.0.0
+
+Reúne todo lo hecho desde la 1.2.1.
+
+### Reproducción y rendimiento
+
+- **Baja de calidad automática:** si mpv se queda sin datos 3 veces en un minuto, la app baja un escalón (1080 → 720 → 480 → 360), lo avisa con un mensaje y lo anota en el log. Solo vale para esa sesión: no sustituye a la calidad que hayas elegido. No cuenta la carga inicial, los saltos de posición ni las pausas.
+- **Ventana minimizada:** se detiene la descodificación del vídeo (el audio sigue) y se reactiva al restaurar, para gastar menos CPU escuchando música.
+- **Menos carga al descargar:** los trozos de vídeo se piden con el cliente HTTP de la app, que reutiliza la conexión, en lugar de lanzar un `curl` por cada megabyte. Si YouTube no responde a un trozo, ese trozo se pide con `curl` como antes. Medido en un portátil de 4 GB: el sistema baja de ~50 % a ~43 % de CPU y desaparecen ~1 proceso por segundo que el antivirus tenía que escanear. Prueba de 6 minutos: 128 MB, un único respaldo, cero reintentos.
+- **Calidad «Automática» en el selector:** vuelve a la recomendada para el equipo sin tocar archivos; muestra la calidad que está usando.
+
+### Uso, registro y mantenimiento
 
 - **Atajos de teclado en toda la ventana:** espacio, J/L (±10 s), flechas (±2 s y volumen), M (silenciar), F (pantalla completa), N/P (siguiente y anterior). Antes solo respondían con el foco en el vídeo. No actúan mientras escribes en el buscador.
 - **Reanudar donde lo dejaste:** se guarda el minuto de cada vídeo (`resume.json`, en local, hasta 200 vídeos) y al volver continúa ahí, con un aviso para empezar desde el principio. No se guarda lo que acaba de empezar ni lo que está a punto de acabar.
 - **Cola de reproducción:** al elegir un vídeo de una lista, esa lista es la cola; al terminar sigue con el siguiente (opción en Configuración), con botones de anterior y siguiente en la barra inferior.
-- **Menos carga al descargar:** los trozos de vídeo se piden con el cliente HTTP de la app, que reutiliza la conexión, en lugar de lanzar un `curl` por cada megabyte. Si YouTube no responde a un trozo, ese trozo se pide con `curl` como antes. Medido en un portátil de 4 GB: el sistema baja de ~50 % a ~43 % de CPU y desaparecen ~1 proceso por segundo que el antivirus tenía que escanear. Prueba de 6 minutos: 128 MB, un único respaldo, cero reintentos.
+- **Registro más limpio:** cuatro avisos de mpv que salen en cada arranque sin consecuencias dejan de aparecer como errores o avisos.
+- El login avisa de que, si tienes canales de marca, se elige el que se quiere usar en la página de Google.
 - **Integración continua en GitHub** (análisis y tests en cada cambio).
 - Opciones de línea de comandos para pruebas: `--no-resume`, `--proxy-curl`.
 - Descartado tras medirlo: la descodificación sin copia de fotogramas no es posible con la gráfica probada (cae a software y gasta más CPU); la configuración actual ya es la mejor de las probadas.
-
-## 1.3.1
-
-- **Calidad «Automática» en el selector:** vuelve a la recomendada para el equipo sin tocar archivos; muestra la calidad que está usando.
-- **Registro más limpio:** cuatro avisos de mpv que salen en cada arranque sin consecuencias dejan de aparecer como errores o avisos.
-- El login avisa de que, si tienes canales de marca, se elige el que se quiere usar en la página de Google.
-- Incluye lo de la 1.2.2 (no publicada aparte):
-
-### Cambios de la 1.2.2
-
-- **Baja de calidad automática:** si mpv se queda sin datos 3 veces en un minuto, la app baja un escalón (1080 → 720 → 480 → 360), lo avisa con un mensaje y lo anota en el log. Solo vale para esa sesión: no sustituye a la calidad que hayas elegido. No cuenta la carga inicial, los saltos de posición ni las pausas.
-- **Ventana minimizada:** se detiene la descodificación del vídeo (el audio sigue) y se reactiva al restaurar, para gastar menos CPU escuchando música.
+- **Registro de cambios** dentro de la app: botón en «Acerca de».
 
 ## 1.2.1
 
