@@ -1,5 +1,9 @@
 # Cambios
 
+## 1.1.1
+
+- Corregido: en la 1.1.0 algunos vídeos se quedaban sin audio o se cortaban («Can not open external file»). El proxy local pedía trozos de 4 MB y con el curl empaquetado googlevideo respondía 403 a casi todos; se vuelve a trozos de 1 MB (medido: 0 errores 403 frente a decenas con 4 MB).
+
 ## 1.1.0
 
 - Corregido: los avatares de los canales no se cargaban (URLs sin `https:`), lo que inundaba el log de errores y bloqueaba la interfaz y el proxy local, y la reproducción fallaba.
