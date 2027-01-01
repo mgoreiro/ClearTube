@@ -18,8 +18,14 @@ de macOS y Linux llegarán más adelante.
 - SponsorBlock: salta patrocinios, autopromoción y peticiones de suscripción
 - Inicio de sesión (código de dispositivo): Inicio, Suscripciones, Historial,
   Biblioteca, listas y canales. La reproducción es siempre anónima.
-- Ventanas de Configuración (cliente de YouTube), Ayuda y Acerca de (con todas
-  las dependencias, sus enlaces y licencias)
+- Ventanas de Configuración (cliente de YouTube, intro, actualizaciones), Ayuda y
+  Acerca de (con todas las dependencias, sus enlaces y licencias)
+- La app recuerda entre ejecuciones el volumen, la calidad elegida y la ventana
+  (tamaño, posición y si estaba maximizada)
+- Abre en Inicio cuando hay sesión iniciada; intro con logo y una frase hablada
+  (desactivable en Configuración)
+- Botón del bicho → *Informar de un problema…*: prepara una incidencia en GitHub
+  con el vídeo en reproducción y las últimas líneas del log (ver más abajo)
 
 Limitaciones conocidas: a veces el servidor de vídeo rechaza una petición y el
 arranque tarda 10–20 s (ver el documento de VPN); el almacén seguro del token
@@ -62,7 +68,16 @@ y duración), llamadas de red, mensajes de mpv y errores con su traza:
 %APPDATA%\dev.cleartube\cleartube\logs\cleartube.log     (rota a 3 archivos de 1 MB)
 ```
 
-Desde la app: icono del bicho → *Copiar diagnóstico* / *Abrir carpeta de logs*.
+Desde la app: icono del bicho → *Informar de un problema…* / *Copiar diagnóstico* /
+*Abrir carpeta de logs*.
+
+**Informar de un problema.** Muestra qué se va a enviar y pide una descripción y,
+opcionalmente, un contacto. Con **Enviar** abre en tu navegador el formulario de
+«nueva incidencia» de este repositorio ya relleno (vídeo en reproducción, versión,
+sistema, cliente de YouTube y las últimas líneas del log) y copia el log
+completo al portapapeles; la incidencia la confirmas tú en GitHub con tu cuenta.
+ClearTube **no envía nada por su cuenta** ni lleva ninguna clave de GitHub. Lo
+que publiques en una incidencia es público, también el contacto.
 
 - **Privacidad:** nunca se escriben tokens, cabeceras `Authorization`, cookies ni
   la query de las URLs de vídeo (lleva firma e IP). Todo pasa por `redact()` en
@@ -95,6 +110,11 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 | `lib/curl_client.dart` | Cliente HTTP basado en `curl`; YouTube bloquea el de `dart:io`. |
 | `lib/sponsorblock.dart` | API de SponsorBlock (solo envía un prefijo del hash del id). |
 | `lib/main.dart` | Interfaz, reproductor y opciones de línea de comandos. |
+| `lib/intro.dart` | Logotipo (dibujado en código) e intro al abrir; el audio está en `assets/intro.wav`. |
+| `lib/bug_report.dart` | Ventana «Informar de un problema» y construcción del texto de la incidencia (con `redact()`). |
+| `lib/window_state.dart` | Guarda y restaura tamaño, posición y maximizado de la ventana (`window.json`). |
+| `lib/settings.dart` | Ajustes (`settings.json`): cliente, actualizaciones, intro, volumen y calidad preferida. |
+| `lib/updater.dart`, `lib/update_ui.dart` | Actualización desde las Releases de GitHub (ver más abajo). |
 | `lib/auth.dart`, `lib/secure_token_store.dart` | Login por código de dispositivo (como SmartTube). El token se guarda cifrado con DPAPI en Windows; en macOS/Linux/iOS está **pendiente** el almacén seguro (hoy sin cifrar). Cerrar sesión revoca el token en Google. |
 | `lib/tv_api.dart` | Inicio, Suscripciones (cada canal es una pestaña), Historial y Biblioteca con la sesión iniciada, con paginación. Solo datos de la cuenta: **la reproducción sigue siendo anónima**. |
 | `lib/media_proxy.dart` | Proxy local con curl para la descarga (ver docs/VPN-y-bloqueo-de-bots.md). |
@@ -107,6 +127,12 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 2. Compara con yt-dlp: `yt-dlp -v -F <url>` indica qué cliente usa.
 3. Copia la definición de ese cliente desde
    `yt_dlp/extractor/youtube/_base.py` a `lib/extractor.dart`.
+
+## Datos que guarda la app
+
+En `%APPDATA%\dev.cleartube\cleartube\` (Windows): `settings.json` (ajustes,
+volumen y calidad), `window.json` (ventana), `session.bin` (permiso de la cuenta,
+cifrado con DPAPI) y la carpeta `logs`. Desinstalar ofrece borrarlos.
 
 ## Actualizaciones
 
@@ -130,7 +156,7 @@ es compatible con todo lo que se distribuye, y sus límites (App Store de iOS),
 en [docs/LICENCIAS.md](docs/LICENCIAS.md).
 
 Los componentes de terceros (libmpv/FFmpeg, curl, LibreSSL, ANGLE, Flutter y los
-81 paquetes Dart) mantienen sus propias licencias; la lista completa con
+87 paquetes Dart) mantienen sus propias licencias; la lista completa con
 enlaces está en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) y dentro de la
 app (Acerca de → Dependencias y licencias).
 

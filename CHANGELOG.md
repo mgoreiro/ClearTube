@@ -6,6 +6,8 @@
 - Intro al abrir la app: logo y una frase hablada («ClearTube. You really enjoy YouTube.»). Se cierra con un clic o una tecla y se puede desactivar en Configuración.
 - La app abre en Inicio cuando hay sesión iniciada.
 - Botón del bicho → «Informar de un problema…»: ventana que explica qué se envía (vídeo en reproducción, versión, sistema y últimas líneas del registro sin direcciones ni tokens), con contacto opcional y botones Enviar / Cancelar. Enviar abre en el navegador el formulario de nuevo issue ya relleno; el registro completo queda en el portapapeles.
+- La app recuerda entre ejecuciones el volumen, la calidad de vídeo elegida y la ventana (tamaño, posición y si estaba maximizada; si un monitor ya no está conectado, se centra).
+- La voz de la intro pasa a ser de software libre (Piper con la voz LJSpeech, de dominio público).
 - Corregido el abridor de enlaces de Windows con direcciones que contienen `&`.
 
 ## 1.1.1

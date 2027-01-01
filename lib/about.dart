@@ -262,8 +262,10 @@ const _help = <(String, String)>[
   ),
   (
     'Suscripciones, listas y canales',
-    'En Suscripciones elige un canal en el desplegable. En Biblioteca, pulsa una '
-        'lista o un canal para abrirlo y la flecha para volver. Mientras ves un '
+    'En Suscripciones cada canal es un nodo del árbol: despliégalo para ver sus '
+        'vídeos («Cargar más» trae los siguientes) o abre «Todas las suscripciones». '
+        'En Biblioteca, pulsa una lista, un canal o un acceso directo (Historial, '
+        'Ver más tarde…) para abrirlo y la flecha para volver. Mientras ves un '
         'vídeo, «Ir al canal» abre su página.',
   ),
   (
@@ -275,10 +277,20 @@ const _help = <(String, String)>[
         '(engranaje) puedes cambiar el cliente de YouTube.',
   ),
   (
-    'Diagnóstico',
-    'El icono del bicho copia al portapapeles el final del registro (sin '
-        'contraseñas ni claves) o abre la carpeta de registros. Adjúntalo al '
-        'comunicar un error.',
+    'Ajustes que se recuerdan',
+    'ClearTube recuerda el volumen, la calidad de vídeo que elijas y el tamaño, '
+        'la posición y el estado maximizado de la ventana. Si tienes sesión '
+        'iniciada, se abre en Inicio. La intro del arranque se desactiva en '
+        'Configuración.',
+  ),
+  (
+    'Informar de un problema',
+    'El icono del bicho → «Informar de un problema…» te enseña qué se enviaría '
+        '(vídeo en reproducción, versión, sistema y últimas líneas del registro '
+        'sin contraseñas ni claves) y, si pulsas Enviar, abre GitHub con la '
+        'incidencia ya rellena para que la confirmes con tu cuenta. Lo que '
+        'publiques será público. También puedes copiar el diagnóstico o abrir la '
+        'carpeta de registros.',
   ),
 ];
 

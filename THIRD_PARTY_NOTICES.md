@@ -33,12 +33,16 @@ mpv: <https://github.com/mpv-player/mpv>; FFmpeg: <https://ffmpeg.org/download.h
 Para usar otra versión basta con sustituir `libmpv-2.dll` en la carpeta de
 instalación.
 
+## Recursos incluidos
+
+- **Voz de la intro** (`assets/intro.wav`): sintetizada con [Piper](https://github.com/rhasspy/piper) (MIT) y la voz `en_US-ljspeech-high`, entrenada con el conjunto LJ Speech (<https://keithito.com/LJ-Speech-Dataset/>), de dominio público. Solo se distribuye el audio resultante.
+
 ## Servicios externos (no se distribuyen)
 
 - **SponsorBlock** (<https://sponsor.ajay.app>): datos CC BY-NC-SA 4.0, uso no comercial con atribución.
 - **YouTube** (<https://www.youtube.com>): marca de Google LLC; ClearTube no está afiliado ni respaldado por YouTube o Google.
 
-## Paquetes Dart (81)
+## Paquetes Dart (87)
 
 | Paquete | Versión | Licencia | Enlace |
 |---|---|---|---|
@@ -103,6 +107,11 @@ instalación.
 | pub_semver | 2.2.1 | BSD-3-Clause | <https://github.com/dart-lang/tools/tree/main/pkgs/pub_semver> |
 | record_use | 1.1.1 | BSD-3-Clause | <https://github.com/dart-lang/native/tree/main/pkgs/record_use> |
 | safe_local_storage | 2.0.9 | MIT | <https://github.com/alexmercerind/safe_local_storage.git> |
+| screen_retriever | 0.2.2 | MIT | <https://github.com/leanflutter/screen_retriever> |
+| screen_retriever_linux | 0.2.2 | MIT | <https://github.com/leanflutter/screen_retriever/tree/main/packages/screen_retriever_linux> |
+| screen_retriever_macos | 0.2.2 | MIT | <https://github.com/leanflutter/screen_retriever/tree/main/packages/screen_retriever_macos> |
+| screen_retriever_platform_interface | 0.2.2 | MIT | <https://github.com/leanflutter/screen_retriever/blob/main/packages/screen_retriever_platform_interface> |
+| screen_retriever_windows | 0.2.2 | MIT | <https://github.com/leanflutter/screen_retriever/tree/main/packages/screen_retriever_windows> |
 | simple_sparse_list | 0.1.4 | BSD-3-Clause | <https://github.com/mezoni/simple_sparse_list> |
 | sky_engine | 0.0.0 | BSD-3-Clause | <https://flutter.dev> |
 | source_span | 1.10.2 | BSD-3-Clause | <https://github.com/dart-lang/tools/tree/main/pkgs/source_span> |
@@ -119,6 +128,7 @@ instalación.
 | wakelock_plus_platform_interface | 1.7.0 | BSD-3-Clause | <https://pub.dev/packages/wakelock_plus_platform_interface> |
 | web | 1.1.2 | BSD-3-Clause | <https://github.com/dart-lang/web> |
 | win32 | 6.4.0 | BSD-3-Clause | <https://win32.pub> |
+| window_manager | 0.5.2 | MIT | <https://leanflutter.dev> |
 | xdg_directories | 1.1.0 | BSD-3-Clause | <https://github.com/flutter/packages/tree/main/packages/xdg_directories> |
 | xml | 6.6.1 | MIT | <https://github.com/renggli/dart-xml> |
 | yaml | 3.1.4 | MIT | <https://github.com/dart-lang/tools/tree/main/pkgs/yaml> |

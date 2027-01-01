@@ -21,7 +21,9 @@ Texto en [`LICENSE`](../LICENSE). El copyright del código propio es de su autor
 | LibreSSL (dentro de `curl.exe`) | ISC + OpenSSL/SSLeay | Sí (es un programa aparte que se ejecuta como proceso) |
 | ANGLE, SwiftShader, Vulkan loader, zlib | BSD-3 / Apache-2.0 / Zlib | Sí (Apache-2.0 es compatible con GPL **v3**, no con GPL v2) |
 | Flutter / Dart | BSD-3-Clause | Sí |
-| 81 paquetes Dart (`media_kit`, `youtube_explode_dart`, `http`…) | 56 BSD-3, 22 MIT, 2 Apache-2.0, 1 MPL-2.0 | Sí. El MPL-2.0 (`dbus`, solo Linux) es compatible por su sección 3.3 |
+| 87 paquetes Dart (`media_kit`, `youtube_explode_dart`, `http`…) | 56 BSD-3, 28 MIT, 2 Apache-2.0, 1 MPL-2.0 | Sí. El MPL-2.0 (`dbus`, solo Linux) es compatible por su sección 3.3 |
+| Voz de la intro (`assets/intro.wav`) | Sintetizada con Piper (MIT) y la voz `en_US-ljspeech-high`, entrenada con LJ Speech (dominio público). Solo se distribuye el audio | Sí. Se descartó la voz de Windows (Zira): no hay permiso claro para redistribuir su audio |
+| Logotipo e icono | Obra propia del autor, bajo la misma licencia que el código | Sí |
 | Microsoft D3DCompiler 47 | Redistribuible de Microsoft (no libre) | Se distribuye como DLL de sistema/redistribuible, no forma parte del código. Es lo único no libre del paquete |
 
 La lista exacta de paquetes se genera con `dart run tool/gen_dependencies.dart`
@@ -76,7 +78,12 @@ razón para elegir esta licencia.
    autorizados y evitar la publicidad. ClearTube no está afiliado ni respaldado
    por YouTube/Google y el uso es responsabilidad de quien lo use. YouTube es una
    marca de Google LLC.
-5. **Sin garantía.** La GPL ya lo declara; se repite en «Acerca de».
+5. **Informes de problemas.** La ventana «Informar de un problema» solo abre
+   el navegador con un texto preparado (texto del log sin tokens ni
+   direcciones firmadas); no hay cuenta ni clave de GitHub en la app. El
+   contenido publicado en una incidencia es público y queda bajo las
+   condiciones de GitHub.
+6. **Sin garantía.** La GPL ya lo declara; se repite en «Acerca de».
 
 ## Si se añade una dependencia
 
