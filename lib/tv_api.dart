@@ -145,8 +145,14 @@ class TvApi {
         }
         final tab = n['tabRenderer'];
         if (tab is Map) {
+          var tabTitle = _text(tab['title']) ?? '';
+          if (tabTitle.trim().isEmpty) tabTitle = _tabLabel(tab) ?? '';
+          if (tabTitle.trim().isEmpty) {
+            final raw = jsonEncode(tab);
+            _log.info('Pestaña sin título: ${raw.length > 1200 ? raw.substring(0, 1200) : raw}');
+          }
           tabs.add(TvTab(
-            title: _text(tab['title']) ?? '',
+            title: tabTitle,
             selected: tab['selected'] == true,
             continuation: _continuation(tab),
             thumbnail: _lastThumb(tab['thumbnail']),
@@ -169,6 +175,41 @@ class TvApi {
     // En las listas con pestañas, el token de "siguiente" es el de la propia
     // pestaña; solo valen los nextContinuationData fuera de ellas.
     return TvPage(videos, next, tabs);
+  }
+
+  /// Nombre de una pestaña sin `title`: etiqueta de accesibilidad o cualquier
+  /// texto/etiqueta que contenga (los canales suscritos solo llevan avatar).
+  static String? _tabLabel(Map tab) {
+    String? found;
+    void walk(dynamic n) {
+      if (found != null) return;
+      if (n is Map) {
+        for (final k in ['label', 'accessibilityText', 'contentDescription']) {
+          final v = n[k];
+          if (v is String && v.trim().isNotEmpty) {
+            found = v.trim();
+            return;
+          }
+        }
+        for (final k in ['simpleText', 'runs']) {
+          final t = _text({k: n[k]});
+          if (t != null && t.trim().isNotEmpty) {
+            found = t.trim();
+            return;
+          }
+        }
+        for (final e in n.entries) {
+          if (e.key == 'endpoint' || e.key == 'reloadContinuationData') continue;
+          walk(e.value);
+        }
+      } else if (n is List) {
+        for (final v in n) {
+          walk(v);
+        }
+      }
+    }
+    walk(tab);
+    return found;
   }
 
   static String? _continuation(Map tab) {
@@ -277,7 +318,11 @@ class TvApi {
 
   static String? _lastThumb(dynamic t) {
     final list = t is Map ? t['thumbnails'] : null;
-    if (list is List && list.isNotEmpty) return list.last['url'] as String?;
+    if (list is List && list.isNotEmpty) {
+      final u = list.last['url'] as String?;
+      // YouTube devuelve a veces URLs sin esquema ("//yt3.ggpht.com/...").
+      return u != null && u.startsWith('//') ? 'https:$u' : u;
+    }
     return null;
   }
 }

@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.0.4
+
+- Corregido: los avatares de los canales no se cargaban (URLs sin `https:`), lo que inundaba el log de errores y bloqueaba la interfaz y el proxy local, y la reproducción fallaba.
+- Los nombres de pestañas de canal sin título se toman de la etiqueta de accesibilidad.
+- Un doble clic ya no lanza dos cargas simultáneas del mismo vídeo.
+- Las imágenes que no se pueden cargar ya no generan excepciones.
+
 ## 1.0.3 — 2026-12-31
 
 - **Suscripciones como árbol:** cada canal es un nodo que se despliega y carga

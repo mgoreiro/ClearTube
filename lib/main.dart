@@ -330,7 +330,23 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  String? _playingNow;
+
   Future<void> _playId(String id, String title) async {
+    // Un doble clic lanzaba dos cargas simultáneas del mismo vídeo en mpv.
+    if (_playingNow == id) {
+      _log.info('Acción ignorada: ya se está abriendo $id');
+      return;
+    }
+    _playingNow = id;
+    try {
+      await _playIdImpl(id, title);
+    } finally {
+      _playingNow = null;
+    }
+  }
+
+  Future<void> _playIdImpl(String id, String title) async {
     _log.info('Acción: reproducir $id');
     setState(() {
       _busy = true;
@@ -801,7 +817,11 @@ class _HomePageState extends State<HomePage> {
                   radius: 16,
                   child: Icon(i == 0 ? Icons.subscriptions_outlined : Icons.person_outline, size: 18),
                 )
-              : CircleAvatar(radius: 16, backgroundImage: NetworkImage(t.thumbnail!)),
+              : CircleAvatar(
+                  radius: 16,
+                  backgroundImage: NetworkImage(t.thumbnail!),
+                  onBackgroundImageError: (_, __) {},
+                ),
           title: Text(
             i == 0 ? 'Todas las suscripciones' : t.title,
             maxLines: 1,
@@ -852,8 +872,11 @@ class _HomePageState extends State<HomePage> {
                   alignment: Alignment.bottomCenter,
                   children: [
                     v.kind == 'channel'
-                        ? ClipOval(child: Image.network(v.thumbnail!, width: 64, height: 64, fit: BoxFit.cover))
-                        : Image.network(v.thumbnail!, width: 96),
+                        ? ClipOval(
+                            child: Image.network(v.thumbnail!, width: 64, height: 64, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox(width: 64, height: 64)))
+                        : Image.network(v.thumbnail!, width: 96,
+                            errorBuilder: (_, __, ___) => const SizedBox(width: 96, height: 54)),
                     if ((v.watchedPercent ?? 0) > 0)
                       LinearProgressIndicator(
                         value: v.watchedPercent! / 100,

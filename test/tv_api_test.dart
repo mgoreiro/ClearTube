@@ -56,4 +56,18 @@ void main() {
     expect(page.videos.single.kind, 'channel');
     expect(page.videos.single.title, 'Mi canal');
   });
+
+  test('pestaña de canal sin title usa la etiqueta de accesibilidad', () {
+    final page = TvApi.parseForTest({
+      'tabs': [
+        {
+          'tabRenderer': {
+            'thumbnail': {'thumbnails': [{'url': 'https://x/a.jpg'}]},
+            'accessibility': {'accessibilityData': {'label': 'Canal Ejemplo'}},
+          }
+        }
+      ]
+    });
+    expect(page.tabs.single.title, 'Canal Ejemplo');
+  });
 }
