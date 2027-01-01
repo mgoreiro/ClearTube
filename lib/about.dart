@@ -281,7 +281,8 @@ const _help = <(String, String)>[
     'ClearTube recuerda el volumen, la calidad de vídeo que elijas y el tamaño, '
         'la posición y el estado maximizado de la ventana. Si tienes sesión '
         'iniciada, se abre en Inicio. La intro del arranque se desactiva en '
-        'Configuración.',
+        'Configuración. Mientras no elijas calidad, ClearTube usa 720p en equipos '
+        'con poca memoria (4 GB o menos) o pantalla pequeña, y 1080p en el resto.',
   ),
   (
     'Informar de un problema',

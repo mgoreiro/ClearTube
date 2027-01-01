@@ -14,6 +14,7 @@ de macOS y Linux llegarán más adelante.
 
 - Buscar o pegar un enlace (`watch`, `youtu.be`, `shorts`, `embed`, `music.`)
 - Reproducción con libmpv, vídeo y audio separados, hasta 2160p
+- Calidad por defecto según el equipo (720p con 4 GB de RAM o menos, o pantalla de menos de 1080 px; 480p con 2,5 GB o menos; 1080p en el resto) hasta que elijas una.
 - Selector de calidad que conserva la posición; pista de audio original
 - SponsorBlock: salta patrocinios, autopromoción y peticiones de suscripción
 - Inicio de sesión (código de dispositivo): Inicio, Suscripciones, Historial,
@@ -115,6 +116,7 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 | `lib/intro.dart` | Logotipo (dibujado en código) e intro al abrir; el audio está en `assets/intro.wav`. |
 | `lib/bug_report.dart` | Ventana «Informar de un problema» y construcción del texto de la incidencia (con `redact()`). |
 | `lib/window_state.dart` | Guarda y restaura tamaño, posición y maximizado de la ventana (`window.json`). |
+| `lib/system_info.dart` | RAM del equipo y calidad de vídeo recomendada. |
 | `lib/settings.dart` | Ajustes (`settings.json`): cliente, actualizaciones, intro, volumen y calidad preferida. |
 | `lib/updater.dart`, `lib/update_ui.dart` | Actualización desde las Releases de GitHub (ver más abajo). |
 | `lib/auth.dart`, `lib/secure_token_store.dart` | Login por código de dispositivo (como SmartTube). El token se guarda cifrado con DPAPI en Windows; en macOS/Linux/iOS está **pendiente** el almacén seguro (hoy sin cifrar). Cerrar sesión revoca el token en Google. |

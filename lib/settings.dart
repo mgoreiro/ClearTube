@@ -42,6 +42,10 @@ class AppSettings {
   /// Altura de vídeo preferida (p. ej. 1080).
   int preferredHeight = 1080;
 
+  /// `true` cuando el usuario eligió la calidad a mano. Mientras sea `false`,
+  /// la app usa la que recomienda el equipo (RAM y pantalla).
+  bool qualityChosen = false;
+
   /// Versión que el usuario eligió no volver a ofrecer.
   String? skippedVersion;
 
@@ -63,6 +67,9 @@ class AppSettings {
         if (vol is num && vol.isFinite) volume = vol.toDouble().clamp(0, 100);
         final ph = j['preferredHeight'];
         if (ph is int && ph >= 100 && ph <= 4320) preferredHeight = ph;
+        // Ajustes de la 1.2.0 sin la marca: una altura distinta de 1080 solo
+        // pudo salir de una elección del usuario; 1080 era el valor de fábrica.
+        qualityChosen = (j['qualityChosen'] as bool?) ?? (ph is int && ph != 1080);
         skippedVersion = j['skippedVersion'] as String?;
       }
       _log.info('Ajustes cargados: cliente=$client');
@@ -83,6 +90,7 @@ class AppSettings {
         'showIntro': showIntro,
         'volume': volume,
         'preferredHeight': preferredHeight,
+        'qualityChosen': qualityChosen,
         if (skippedVersion != null) 'skippedVersion': skippedVersion,
       }));
       _log.info('Ajustes guardados: cliente=$client');

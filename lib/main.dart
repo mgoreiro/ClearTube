@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 
 import 'about.dart';
 import 'bug_report.dart';
@@ -27,12 +28,14 @@ import 'tv_api.dart';
 import 'extractor.dart';
 import 'media_proxy.dart';
 import 'sponsorblock.dart';
+import 'system_info.dart';
 import 'update_ui.dart';
 
 /// Opciones de línea de comandos, pensadas para diagnóstico y pruebas:
 ///   --play=<id o enlace>   reproduce al arrancar, sin tocar la interfaz
 ///   --mpv-log=<nivel>      error|warn|info|v|debug|trace (por defecto: info)
 ///   --quit-after=<segundos> cierra la app sola pasado ese tiempo
+///   --height=<px>          calidad preferida para esta ejecución (720, 1080…)
 class LaunchOptions {
   LaunchOptions(List<String> args) {
     String? value(String name) {
@@ -53,6 +56,7 @@ class LaunchOptions {
     clientOverride = value('client');
     play = value('play');
     mpvLog = value('mpv-log');
+    height = int.tryParse(value('height') ?? '');
     final q = int.tryParse(value('quit-after') ?? '');
     quitAfter = q == null ? null : Duration(seconds: q);
   }
@@ -63,6 +67,7 @@ class LaunchOptions {
   late final String? clientOverride;
   late final String? play;
   late final String? mpvLog;
+  late final int? height; // --height=<px>: calidad de la prueba (sin guardarla)
   late final Duration? quitAfter;
 
   MPVLogLevel get mpvLevel => switch (mpvLog) {
@@ -197,7 +202,7 @@ class _HomePageState extends State<HomePage> {
   int? _currentHeight;
 
   /// Calidad que se pide al abrir un vídeo nuevo (se recuerda entre vídeos).
-  int _preferredHeight = 1080;
+  late int _preferredHeight = widget.options.height ?? 1080;
 
   // SponsorBlock
   final _sb = SponsorBlock();
@@ -229,7 +234,13 @@ class _HomePageState extends State<HomePage> {
       final o = widget.options.clientOverride;
       if (o != null) Extractor.client = o;
       _log.info('Cliente de YouTube en uso: ${Extractor.client}');
-      _preferredHeight = _settings.preferredHeight;
+      if (widget.options.height != null) {
+        _preferredHeight = widget.options.height!;
+      } else if (_settings.qualityChosen) {
+        _preferredHeight = _settings.preferredHeight;
+      } else {
+        unawaited(_autoHeight());
+      }
       unawaited(_player.setVolume(_settings.volume));
       _volumeSub = _player.stream.volume.listen(_onVolume);
       // Búsqueda de actualizaciones al arrancar (solo Windows, que es el único
@@ -289,7 +300,12 @@ class _HomePageState extends State<HomePage> {
         case 'warn':
           _mpvLog.warning(msg);
         default:
-          _mpvLog.fine(msg);
+          // Con --mpv-log=<nivel> se vuelca todo (diagnóstico); si no, se descarta.
+          if (widget.options.mpvLog != null) {
+            _mpvLog.info(msg);
+          } else {
+            _mpvLog.fine(msg);
+          }
       }
     });
     // Cambios de estado del reproductor, para reconstruir qué pasó.
@@ -530,6 +546,20 @@ class _HomePageState extends State<HomePage> {
         });
       }, detail: '${s.label}${resumeAt != null ? ' desde ${resumeAt.inSeconds}s' : ''}');
 
+  /// Calidad por defecto según la RAM y la pantalla (si el usuario no eligió).
+  Future<void> _autoHeight() async {
+    double? screenPx;
+    try {
+      final d = await screenRetriever.getPrimaryDisplay();
+      screenPx = d.size.height * (d.scaleFactor ?? 1).toDouble();
+    } catch (_) {}
+    final ram = SystemInfo.totalRamBytes();
+    final h = SystemInfo.recommendedHeight(ramBytes: ram, screenHeightPx: screenPx);
+    _log.info('Calidad automática: ${h}p (RAM ${ram == null ? '?' : (ram / 1073741824).toStringAsFixed(1)} GiB, '
+        'pantalla ${screenPx?.round() ?? '?'} px de alto)');
+    if (mounted && !_settings.qualityChosen) _preferredHeight = h;
+  }
+
   Future<void> _changeQuality(int height) async {
     final set = _streams;
     if (set == null || height == _currentHeight) return;
@@ -537,6 +567,7 @@ class _HomePageState extends State<HomePage> {
     final wasPlaying = _player.state.playing;
     _preferredHeight = height;
     _settings.preferredHeight = height;
+    _settings.qualityChosen = true;
     unawaited(_settings.save());
     _log.info('Acción: cambiar calidad ${_currentHeight}p → ${height}p');
     setState(() {

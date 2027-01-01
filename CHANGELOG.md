@@ -3,7 +3,8 @@
 ## 1.2.1
 
 - Diagnóstico de cortes de reproducción: el registro anota ahora cada petición que mpv hace al proxy local (rango, bytes, tiempo y cómo terminó), un resumen de tráfico cada 15 s (MB, procesos `curl`, reintentos), los saltos de posición y, en cada parada por falta de datos, la posición y hasta dónde había cargado. No se registran direcciones ni tokens.
-- Sin cambios de comportamiento en la reproducción.
+- Calidad por defecto según el equipo: con 4 GB de RAM o menos, o pantalla de menos de 1080 px de alto, arranca en 720p (480p con 2,5 GB o menos); en el resto, 1080p. Se mide con FFI (`GlobalMemoryStatusEx`) y el alto de la pantalla principal, y queda en el log. En un portátil de 4 GB, 1080p usaba ~120–145 % de un núcleo y 720p ~80 %, y con la memoria agotada Windows paginaba a disco y la reproducción se cortaba. Si ya eliges una calidad a mano, se respeta siempre; quien tenía guardado 1080 sin haberlo elegido pasa a la automática.
+- Opciones de línea de comandos para pruebas: `--height=` y, con `--mpv-log`, el registro detallado de mpv vuelve al log.
 
 ## 1.2.0
 
