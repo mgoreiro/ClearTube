@@ -33,6 +33,15 @@ class AppSettings {
   /// Consultar al arrancar si hay una versión nueva (una petición a GitHub).
   bool checkUpdates = true;
 
+  /// Intro con logo y voz al abrir la app.
+  bool showIntro = true;
+
+  /// Volumen del reproductor (0–100).
+  double volume = 100;
+
+  /// Altura de vídeo preferida (p. ej. 1080).
+  int preferredHeight = 1080;
+
   /// Versión que el usuario eligió no volver a ofrecer.
   String? skippedVersion;
 
@@ -49,6 +58,11 @@ class AppSettings {
         final c = j['client'] as String?;
         if (c != null && clients.containsKey(c)) client = c;
         checkUpdates = (j['checkUpdates'] as bool?) ?? true;
+        showIntro = (j['showIntro'] as bool?) ?? true;
+        final vol = j['volume'];
+        if (vol is num && vol.isFinite) volume = vol.toDouble().clamp(0, 100);
+        final ph = j['preferredHeight'];
+        if (ph is int && ph >= 100 && ph <= 4320) preferredHeight = ph;
         skippedVersion = j['skippedVersion'] as String?;
       }
       _log.info('Ajustes cargados: cliente=$client');
@@ -66,6 +80,9 @@ class AppSettings {
       await f.writeAsString(jsonEncode({
         'client': client,
         'checkUpdates': checkUpdates,
+        'showIntro': showIntro,
+        'volume': volume,
+        'preferredHeight': preferredHeight,
         if (skippedVersion != null) 'skippedVersion': skippedVersion,
       }));
       _log.info('Ajustes guardados: cliente=$client');

@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.2.0
+
+- Nuevo logotipo (una «C» abierta hacia el play) y nuevo icono de la aplicación y del instalador.
+- Intro al abrir la app: logo y una frase hablada («ClearTube. You really enjoy YouTube.»). Se cierra con un clic o una tecla y se puede desactivar en Configuración.
+- La app abre en Inicio cuando hay sesión iniciada.
+- Botón del bicho → «Informar de un problema…»: ventana que explica qué se envía (vídeo en reproducción, versión, sistema y últimas líneas del registro sin direcciones ni tokens), con contacto opcional y botones Enviar / Cancelar. Enviar abre en el navegador el formulario de nuevo issue ya relleno; el registro completo queda en el portapapeles.
+- Corregido el abridor de enlaces de Windows con direcciones que contienen `&`.
+
 ## 1.1.1
 
 - Corregido: en la 1.1.0 algunos vídeos se quedaban sin audio o se cortaban («Can not open external file»). El proxy local pedía trozos de 4 MB y con el curl empaquetado googlevideo respondía 403 a casi todos; se vuelve a trozos de 1 MB (medido: 0 errores 403 frente a decenas con 4 MB).

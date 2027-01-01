@@ -14,6 +14,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import 'about.dart';
+import 'bug_report.dart';
+import 'intro.dart';
+import 'window_state.dart';
 import 'app_log.dart';
 import 'open_url.dart';
 import 'auth.dart';
@@ -111,6 +114,7 @@ void main(List<String> args) {
         exit(0);
       });
     }
+    await WindowPersistence.restoreAndShow();
     runApp(ClearTubeApp(options: options));
   }, (error, stack) {
     Logger('App').severe('Error no capturado (zona)', error, stack);
@@ -126,7 +130,11 @@ class ClearTubeApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'ClearTube',
         theme: ThemeData.dark(useMaterial3: true),
-        home: HomePage(options: options),
+        home: IntroGate(
+          // Sin intro en las pruebas automáticas.
+          enabled: options.play == null && options.quitAfter == null,
+          child: HomePage(options: options),
+        ),
       );
 }
 
@@ -195,9 +203,21 @@ class _HomePageState extends State<HomePage> {
   final _sb = SponsorBlock();
   List<SkipSegment> _segments = [];
   String? _videoId;
+  String? _videoTitle;
   bool _skipEnabled = true;
   bool _skipping = false;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<double>? _volumeSub;
+  Timer? _settingsTimer;
+
+  /// Guarda el volumen unos instantes después del último cambio (al arrastrar
+  /// el control llegan decenas de valores).
+  void _onVolume(double v) {
+    if ((v - _settings.volume).abs() < 0.5) return;
+    _settings.volume = v;
+    _settingsTimer?.cancel();
+    _settingsTimer = Timer(const Duration(milliseconds: 700), () => unawaited(_settings.save()));
+  }
 
   @override
   void initState() {
@@ -209,6 +229,9 @@ class _HomePageState extends State<HomePage> {
       final o = widget.options.clientOverride;
       if (o != null) Extractor.client = o;
       _log.info('Cliente de YouTube en uso: ${Extractor.client}');
+      _preferredHeight = _settings.preferredHeight;
+      unawaited(_player.setVolume(_settings.volume));
+      _volumeSub = _player.stream.volume.listen(_onVolume);
       // Búsqueda de actualizaciones al arrancar (solo Windows, que es el único
       // con instalador; se puede desactivar en Configuración).
       if (Platform.isWindows &&
@@ -221,7 +244,10 @@ class _HomePageState extends State<HomePage> {
       }
     });
     _auth.load().then((_) {
-      if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
+      if (!mounted) return;
+      setState(() => _loggedIn = _auth.isLoggedIn);
+      // Con sesión iniciada la app abre en Inicio; sin ella, en Buscar.
+      if (_loggedIn && widget.options.play == null) unawaited(_openSection('home'));
     });
     if (_useProxy) _proxyReady = _proxy.start();
     _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
@@ -280,6 +306,8 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _positionSub?.cancel();
+    _volumeSub?.cancel();
+    _settingsTimer?.cancel();
     _sb.dispose();
     _player.dispose();
     _extractor.dispose();
@@ -356,6 +384,7 @@ class _HomePageState extends State<HomePage> {
       await _log.traced('playId', () async {
         _segments = [];
         _videoId = id;
+        _videoTitle = title;
         unawaited(_loadSegments(id)); // En paralelo: no retrasa la reproducción.
         await _openWithRetry(id, height: _preferredHeight);
       }, detail: id);
@@ -505,6 +534,8 @@ class _HomePageState extends State<HomePage> {
     final pos = _player.state.position;
     final wasPlaying = _player.state.playing;
     _preferredHeight = height;
+    _settings.preferredHeight = height;
+    unawaited(_settings.save());
     _log.info('Acción: cambiar calidad ${_currentHeight}p → ${height}p');
     setState(() {
       _busy = true;
@@ -748,6 +779,17 @@ class _HomePageState extends State<HomePage> {
                   const Divider(height: 24),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
+                    title: const Text('Intro al abrir la app'),
+                    subtitle: const Text('Logo y una frase hablada al arrancar (se cierra con un clic o una tecla).'),
+                    value: _settings.showIntro,
+                    onChanged: (v) async {
+                      _settings.showIntro = v;
+                      await _settings.save();
+                      setLocal(() {});
+                    },
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     title: const Text('Buscar actualizaciones al iniciar'),
                     subtitle: const Text(
                       'Consulta las versiones publicadas en GitHub (la petición '
@@ -970,10 +1012,20 @@ class _HomePageState extends State<HomePage> {
               onPressed: _login,
             ),
           PopupMenuButton<String>(
-            tooltip: 'Diagnóstico',
+            tooltip: 'Diagnóstico y problemas',
             icon: const Icon(Icons.bug_report_outlined),
-            onSelected: (v) => v == 'copy' ? _copyDiagnostics() : _openLogFolder(),
+            onSelected: (v) => switch (v) {
+              'report' => showBugReportDialog(
+                  context,
+                  videoId: _videoId,
+                  videoTitle: _videoTitle,
+                  quality: _currentHeight == null ? null : '${_currentHeight}p',
+                ),
+              'copy' => _copyDiagnostics(),
+              _ => _openLogFolder(),
+            },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'report', child: Text('Informar de un problema…')),
               PopupMenuItem(value: 'copy', child: Text('Copiar diagnóstico')),
               PopupMenuItem(value: 'open', child: Text('Abrir carpeta de logs')),
             ],

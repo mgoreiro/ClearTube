@@ -10,8 +10,8 @@ import 'package:logging/logging.dart';
 Future<void> openUrl(String url) async {
   try {
     if (Platform.isWindows) {
-      // El "" es el título de la ventana: sin él, `start` confunde la URL.
-      await Process.run('cmd', ['/c', 'start', '', url]);
+      // Sin pasar por cmd: allí `&` y `%` de la URL se interpretan como comandos.
+      await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
     } else if (Platform.isMacOS) {
       await Process.run('open', [url]);
     } else {
