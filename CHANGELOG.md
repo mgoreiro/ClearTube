@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.2.2
+
+- **Baja de calidad automática:** si mpv se queda sin datos 3 veces en un minuto, la app baja un escalón (1080 → 720 → 480 → 360), lo avisa con un mensaje y lo anota en el log. Solo vale para esa sesión: no sustituye a la calidad que hayas elegido. No cuenta la carga inicial, los saltos de posición ni las pausas.
+- **Ventana minimizada:** se detiene la descodificación del vídeo (el audio sigue) y se reactiva al restaurar, para gastar menos CPU escuchando música.
+
 ## 1.2.1
 
 - Diagnóstico de cortes de reproducción: el registro anota ahora cada petición que mpv hace al proxy local (rango, bytes, tiempo y cómo terminó), un resumen de tráfico cada 15 s (MB, procesos `curl`, reintentos), los saltos de posición y, en cada parada por falta de datos, la posición y hasta dónde había cargado. No se registran direcciones ni tokens.

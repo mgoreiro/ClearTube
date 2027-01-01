@@ -99,6 +99,9 @@ class WindowPersistence with WindowListener {
   final WindowPrefs _prefs;
   Timer? _debounce;
 
+  /// Aviso de que la ventana se minimizó (true) o se restauró (false).
+  static void Function(bool minimized)? onMinimizedChanged;
+
   static bool get supported => Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
   /// Inicializa el gestor de ventana, coloca la ventana y la muestra.
@@ -194,7 +197,12 @@ class WindowPersistence with WindowListener {
   @override
   void onWindowUnmaximize() => _schedule();
   @override
-  void onWindowRestore() => _schedule();
+  void onWindowMinimize() => onMinimizedChanged?.call(true);
+  @override
+  void onWindowRestore() {
+    onMinimizedChanged?.call(false);
+    _schedule();
+  }
   @override
   void onWindowLeaveFullScreen() => _schedule();
 

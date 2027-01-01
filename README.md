@@ -8,13 +8,14 @@ reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
 
 ## Estado
 
-**Versión 1.2.1.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+**Versión 1.2.2.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
 configurados en el proyecto pero no se han compilado ni probado: las versiones
 de macOS y Linux llegarán más adelante.
 
 - Buscar o pegar un enlace (`watch`, `youtu.be`, `shorts`, `embed`, `music.`)
 - Reproducción con libmpv, vídeo y audio separados, hasta 2160p
 - Calidad por defecto según el equipo (720p con 4 GB de RAM o menos, o pantalla de menos de 1080 px; 480p con 2,5 GB o menos; 1080p en el resto) hasta que elijas una.
+- Si la reproducción se corta varias veces seguidas, baja sola un escalón de calidad (y lo avisa); al minimizar la ventana se detiene la descodificación del vídeo y el audio sigue.
 - Selector de calidad que conserva la posición; pista de audio original
 - SponsorBlock: salta patrocinios, autopromoción y peticiones de suscripción
 - Inicio de sesión (código de dispositivo): Inicio, Suscripciones, Historial,
@@ -35,7 +36,7 @@ solo está hecho para Windows.
 
 ## Instalación (Windows)
 
-Descarga `ClearTube-1.2.1-setup.exe` desde la sección
+Descarga `ClearTube-1.2.2-setup.exe` desde la sección
 [Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
 necesita permisos de administrador. Windows puede mostrar el aviso de
 SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar
@@ -116,6 +117,7 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 | `lib/intro.dart` | Logotipo (dibujado en código) e intro al abrir; el audio está en `assets/intro.wav`. |
 | `lib/bug_report.dart` | Ventana «Informar de un problema» y construcción del texto de la incidencia (con `redact()`). |
 | `lib/window_state.dart` | Guarda y restaura tamaño, posición y maximizado de la ventana (`window.json`). |
+| `lib/stall_monitor.dart` | Detecta cortes repetidos y elige la calidad inferior. |
 | `lib/system_info.dart` | RAM del equipo y calidad de vídeo recomendada. |
 | `lib/settings.dart` | Ajustes (`settings.json`): cliente, actualizaciones, intro, volumen y calidad preferida. |
 | `lib/updater.dart`, `lib/update_ui.dart` | Actualización desde las Releases de GitHub (ver más abajo). |

@@ -28,6 +28,7 @@ import 'tv_api.dart';
 import 'extractor.dart';
 import 'media_proxy.dart';
 import 'sponsorblock.dart';
+import 'stall_monitor.dart';
 import 'system_info.dart';
 import 'update_ui.dart';
 
@@ -199,6 +200,8 @@ class _HomePageState extends State<HomePage> {
 
   /// Calidades del vídeo actual y la que está sonando.
   StreamSet? _streams;
+  final _stall = StallMonitor();
+  var _videoOff = false; // descodificación de vídeo apagada por estar minimizada
   int? _currentHeight;
 
   /// Calidad que se pide al abrir un vídeo nuevo (se recuerda entre vídeos).
@@ -263,6 +266,7 @@ class _HomePageState extends State<HomePage> {
     if (_useProxy) _proxyReady = _proxy.start();
     _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
 
+    WindowPersistence.onMinimizedChanged = _onMinimized;
     final native = _player.platform;
     if (native is NativePlayer) {
       for (final o in widget.options.mpvOpts) {
@@ -312,11 +316,21 @@ class _HomePageState extends State<HomePage> {
     _player.stream.playing.listen((v) => _mpvLog.info('playing = $v'));
     _player.stream.buffering.listen((v) => _mpvLog.info('buffering = $v · posición ${_player.state.position.inSeconds} s · '
         'cargado hasta ${_player.state.buffer.inSeconds} s'));
+    _player.stream.buffering.listen((v) {
+      if (v && !_busy && _stall.onBuffering(DateTime.now(), playing: _player.state.playing)) {
+        unawaited(_lowerQualityAfterStalls());
+      }
+    });
+    // Reanudar tras una pausa también hace cargar un momento.
+    _player.stream.playing.listen((v) {
+      if (v) _stall.quiet(DateTime.now(), const Duration(seconds: 8));
+    });
     // Un salto de posición (seek del usuario o de mpv) se anota para diagnóstico.
     var lastPos = Duration.zero;
     _player.stream.position.listen((p) {
       if ((p - lastPos).abs() > const Duration(seconds: 3)) {
         _mpvLog.info('Salto de posición: ${lastPos.inSeconds} s → ${p.inSeconds} s');
+        _stall.quiet(DateTime.now(), const Duration(seconds: 10));
       }
       lastPos = p;
     });
@@ -330,6 +344,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    if (WindowPersistence.onMinimizedChanged == _onMinimized) WindowPersistence.onMinimizedChanged = null;
     _positionSub?.cancel();
     _volumeSub?.cancel();
     _settingsTimer?.cancel();
@@ -540,11 +555,25 @@ class _HomePageState extends State<HomePage> {
         if (resumeAt != null && resumeAt > Duration.zero) {
           await _player.seek(resumeAt);
         }
+        _stall.quiet(DateTime.now(), const Duration(seconds: 15));
         setState(() {
           _currentHeight = s.height;
           _status = 'Reproduciendo ${s.label} · sin anuncios';
         });
       }, detail: '${s.label}${resumeAt != null ? ' desde ${resumeAt.inSeconds}s' : ''}');
+
+  /// Minimizada, la ventana no enseña el vídeo: se apaga su descodificación
+  /// (el audio sigue) y se reactiva al restaurar.
+  void _onMinimized(bool minimized) {
+    final native = _player.platform;
+    if (native is! NativePlayer) return;
+    if (minimized == _videoOff) return;
+    _videoOff = minimized;
+    _log.info(minimized ? 'Ventana minimizada: se detiene la descodificación del vídeo'
+        : 'Ventana restaurada: se reactiva el vídeo');
+    unawaited(native.setProperty('vid', minimized ? 'no' : 'auto'));
+    if (!minimized) _stall.quiet(DateTime.now(), const Duration(seconds: 10));
+  }
 
   /// Calidad por defecto según la RAM y la pantalla (si el usuario no eligió).
   Future<void> _autoHeight() async {
@@ -560,16 +589,40 @@ class _HomePageState extends State<HomePage> {
     if (mounted && !_settings.qualityChosen) _preferredHeight = h;
   }
 
-  Future<void> _changeQuality(int height) async {
+  /// Tras varios cortes seguidos baja un escalón de calidad. Solo vale para
+  /// esta sesión: no se guarda como elección del usuario.
+  Future<void> _lowerQualityAfterStalls() async {
+    final cur = _currentHeight;
+    final set = _streams;
+    if (cur == null || set == null || _busy) return;
+    final next = StallMonitor.nextLower(cur, set.heights);
+    if (next == null) {
+      _log.info('Cortes repetidos en ${cur}p, pero no hay una calidad menor a la que bajar');
+      return;
+    }
+    _log.warning('Cortes repetidos en ${cur}p → bajo automáticamente a ${next}p');
+    await _changeQuality(next, auto: true);
+    if (mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text('La reproducción se cortaba: he bajado a ${next}p. '
+            'Puedes cambiarlo en el selector de calidad.'),
+        duration: const Duration(seconds: 8),
+      ));
+    }
+  }
+
+  Future<void> _changeQuality(int height, {bool auto = false}) async {
     final set = _streams;
     if (set == null || height == _currentHeight) return;
     final pos = _player.state.position;
     final wasPlaying = _player.state.playing;
     _preferredHeight = height;
-    _settings.preferredHeight = height;
-    _settings.qualityChosen = true;
-    unawaited(_settings.save());
-    _log.info('Acción: cambiar calidad ${_currentHeight}p → ${height}p');
+    if (!auto) {
+      _settings.preferredHeight = height;
+      _settings.qualityChosen = true;
+      unawaited(_settings.save());
+    }
+    _log.info('Acción: cambiar calidad ${_currentHeight}p → ${height}p${auto ? ' (automático)' : ''}');
     setState(() {
       _busy = true;
       _status = 'Cambiando a ${height}p…';
