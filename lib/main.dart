@@ -294,7 +294,16 @@ class _HomePageState extends State<HomePage> {
     });
     // Cambios de estado del reproductor, para reconstruir qué pasó.
     _player.stream.playing.listen((v) => _mpvLog.info('playing = $v'));
-    _player.stream.buffering.listen((v) => _mpvLog.info('buffering = $v'));
+    _player.stream.buffering.listen((v) => _mpvLog.info('buffering = $v · posición ${_player.state.position.inSeconds} s · '
+        'cargado hasta ${_player.state.buffer.inSeconds} s'));
+    // Un salto de posición (seek del usuario o de mpv) se anota para diagnóstico.
+    var lastPos = Duration.zero;
+    _player.stream.position.listen((p) {
+      if ((p - lastPos).abs() > const Duration(seconds: 3)) {
+        _mpvLog.info('Salto de posición: ${lastPos.inSeconds} s → ${p.inSeconds} s');
+      }
+      lastPos = p;
+    });
     _player.stream.completed.listen((v) {
       if (v) _mpvLog.info('reproducción completada');
     });

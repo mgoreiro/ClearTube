@@ -34,6 +34,14 @@ class MediaProxy {
   final _primary = <String, String>{}; // URL original (nodo principal) por id
   var _next = 0;
 
+  // Contadores para el diagnóstico (se vuelcan al log cada 15 s si hubo tráfico).
+  static var _statBytes = 0;
+  static var _statCurls = 0;
+  static var _statRequests = 0;
+  static var _statRetries = 0;
+  static var _active = 0;
+  Timer? _statsTimer;
+
   Future<void> start() async {
     if (_server != null) return;
     // Solo escucha en loopback: nadie de fuera puede usarlo.
@@ -43,6 +51,13 @@ class MediaProxy {
       _log.severe('Error en el servidor del proxy', e, st);
     });
     _log.info('Proxy local escuchando en 127.0.0.1:${s.port}');
+    _statsTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_statCurls == 0 && _statRequests == 0 && _active == 0) return;
+      _log.info('Tráfico 15 s: ${(_statBytes / 1048576).toStringAsFixed(1)} MB · '
+          '$_statCurls curl · $_statRequests peticiones de mpv · $_statRetries reintentos · '
+          '$_active abiertas');
+      _statBytes = _statCurls = _statRequests = _statRetries = 0;
+    });
   }
 
   /// Devuelve la URL local equivalente a [realUrl].
@@ -53,6 +68,8 @@ class MediaProxy {
   }
 
   Future<void> stop() async {
+    _statsTimer?.cancel();
+    _statsTimer = null;
     await _server?.close(force: true);
     _server = null;
     _urls.clear();
@@ -82,6 +99,9 @@ class MediaProxy {
     var sent = 0;
     var chunks = 0;
     var headersSent = false;
+    var outcome = 'completa';
+    _active++;
+    _statRequests++;
     Process? proc;
     try {
       int? total;
@@ -103,6 +123,7 @@ class MediaProxy {
         var chunk = await _fetchChunk(real, pos, end);
         for (var retry = 1; chunk.status == 403 && retry <= _maxRetries; retry++) {
           chunk.process.kill();
+          _statRetries++;
           if (alt != null) real = identical(real, primary) || real == primary ? alt : primary;
           _urls[id] = real;
           final wait = Duration(milliseconds: 300 * retry);
@@ -141,10 +162,12 @@ class MediaProxy {
           res.add(chunk.firstBody);
           pos += chunk.firstBody.length;
           sent += chunk.firstBody.length;
+          _statBytes += chunk.firstBody.length;
         }
         await res.addStream(chunk.rest.map((b) {
           pos += b.length;
           sent += b.length;
+          _statBytes += b.length;
           return b;
         }));
         proc.kill();
@@ -153,17 +176,21 @@ class MediaProxy {
       if (headersSent) await res.close();
     } on SocketException {
       // El cliente (mpv) cerró: normal en los seeks.
+      outcome = 'cerrada por mpv';
     } on HttpException {
       // Idem.
+      outcome = 'cerrada por mpv';
     } catch (e, st) {
+      outcome = 'error';
       _log.warning('Error sirviendo ${rangeHeader ?? 'sin rango'}: $e', null, st);
       try {
         await res.close();
       } catch (_) {}
     } finally {
       proc?.kill();
-      _log.fine('GET ${rangeHeader ?? 'sin rango'} → $chunks trozos · $sent B · '
-          '${sw.elapsedMilliseconds} ms');
+      _active--;
+      _log.info('GET /m/$id ${rangeHeader ?? 'sin rango'} → $chunks trozos · $sent B · '
+          '${sw.elapsedMilliseconds} ms · $outcome');
     }
   }
 
@@ -179,6 +206,7 @@ class MediaProxy {
   /// Pide `bytes=[from]-[to]` con curl. Devuelve el estado, cabeceras útiles y
   /// el cuerpo como flujo (el primer fragmento ya leído junto a las cabeceras).
   static Future<_Chunk> _fetchChunk(String url, int from, int to) async {
+    _statCurls++;
     final proc = await Process.start(CurlHttpClient.binaryInUse, [
       '-sS', '-i', '-L', '--connect-timeout', '15',
       '-H', 'Range: bytes=$from-$to',

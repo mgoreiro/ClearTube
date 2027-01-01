@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.2.1
+
+- Diagnóstico de cortes de reproducción: el registro anota ahora cada petición que mpv hace al proxy local (rango, bytes, tiempo y cómo terminó), un resumen de tráfico cada 15 s (MB, procesos `curl`, reintentos), los saltos de posición y, en cada parada por falta de datos, la posición y hasta dónde había cargado. No se registran direcciones ni tokens.
+- Sin cambios de comportamiento en la reproducción.
+
 ## 1.2.0
 
 - Nuevo logotipo (una «C» abierta hacia el play) y nuevo icono de la aplicación y del instalador.
