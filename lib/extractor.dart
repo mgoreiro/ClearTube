@@ -12,6 +12,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import 'log_util.dart';
 import 'curl_client.dart';
+import 'search_api.dart';
 
 /// Capa de extracción: aislada del resto de la app para poder sustituirla
 /// (p. ej. por un núcleo Rust) cuando YouTube cambie sus defensas.
@@ -100,10 +101,23 @@ class Extractor {
     return VideoId.parseVideoId(t);
   }
 
-  Future<List<Video>> search(String query) => _log.traced('search', () async {
+  Future<List<SearchHit>> search(String query) => _log.traced('search', () async {
         // El texto buscado es personal: solo se anota en modo depuración.
         _log.fine('búsqueda: "$query"');
-        final results = (await _yt.search.search(query)).toList();
+        final r = await _http.post(
+          Uri.parse(SearchApi.url),
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': _ua,
+            'Origin': 'https://www.youtube.com',
+            'Accept-Language': 'es-ES,es;q=0.9',
+          },
+          body: jsonEncode(SearchApi.requestBody(query)),
+        );
+        if (r.statusCode != 200) {
+          throw StateError('YouTube respondió ${r.statusCode} a la búsqueda');
+        }
+        final results = SearchApi.parse(jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>);
         _log.info('search: ${results.length} resultados');
         return results;
       }, detail: '${query.length} caracteres');

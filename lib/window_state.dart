@@ -154,12 +154,36 @@ class WindowPersistence with WindowListener {
       final max = await windowManager.isMaximized();
       final full = await windowManager.isFullScreen();
       _prefs.maximized = max;
-      if (!max && !full) _prefs.bounds = await windowManager.getBounds();
+      if (!max && !full) {
+        final b = await windowManager.getBounds();
+        // La pantalla completa del vídeo (la hace media_kit por su cuenta) deja
+        // la ventana del tamaño exacto del monitor sin estar «maximizada»: eso
+        // no se guarda, para no abrir luego la app a pantalla completa.
+        if (!await _coversWholeDisplay(b)) _prefs.bounds = b;
+      }
       await _prefs.save();
     } catch (e) {
       _log.warning('No se pudo leer el estado de la ventana: $e');
     }
   }
+
+  static Future<bool> _coversWholeDisplay(Rect b) async {
+    try {
+      for (final d in await screenRetriever.getAllDisplays()) {
+        final p = d.visiblePosition ?? Offset.zero;
+        final full = p & d.size;
+        if (isWholeDisplay(b, full)) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// true si [b] ocupa el monitor [display] entero (con 2 px de tolerancia).
+  static bool isWholeDisplay(Rect b, Rect display) =>
+      (b.left - display.left).abs() <= 2 &&
+      (b.top - display.top).abs() <= 2 &&
+      (b.width - display.width).abs() <= 2 &&
+      (b.height - display.height).abs() <= 2;
 
   @override
   void onWindowResized() => _schedule();

@@ -11,8 +11,20 @@ if ($iss -notmatch "#define AppVersion `"$([regex]::Escape($ver))`"") {
   throw "La versión de installer\cleartube.iss no coincide con pubspec.yaml ($ver)"
 }
 
+# El ejecutable toma su versión de Runner.rc: si solo cambia el código Dart no se
+# recompila y dejaría la versión anterior en sus propiedades.
+(Get-Item windows\runner\Runner.rc).LastWriteTime = Get-Date
+
 flutter build windows --release
 if ($LASTEXITCODE -ne 0) { throw 'flutter build falló' }
+
+# Comprobar que lo compilado es de esta versión antes de empaquetar (una carpeta
+# de salida antigua llegó a publicarse como «1.1.0» con binarios de la 1.0.4).
+$rel = 'build\windows\x64\runner\Release'
+$exeVer = (Get-Item "$rel\cleartube.exe").VersionInfo.FileVersion
+if ($exeVer -notlike "$ver*") { throw "cleartube.exe es de la versión $exeVer, no de $ver" }
+$so = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$rel\data\app.so"))
+if (-not $so.Contains("'$ver'") -and -not $so.Contains($ver)) { throw "data\app.so no contiene la versión $ver" }
 
 # Runtime de Visual C++ (despliegue local).
 $redist = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory -ErrorAction SilentlyContinue |

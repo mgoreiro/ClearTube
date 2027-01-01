@@ -341,11 +341,12 @@ class _HomePageState extends State<HomePage> {
         _feed = [
           for (final v in r)
             VideoItem(
-              id: v.id.value,
+              id: v.id,
               title: v.title,
-              channel: v.author,
-              thumbnail: v.thumbnails.mediumResUrl,
-              duration: _fmt(v.duration),
+              channel: v.channel,
+              info: v.info,
+              thumbnail: v.thumbnail,
+              duration: v.duration,
             ),
         ];
         _status = '${r.length} resultados';
@@ -397,14 +398,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// 1:02:03 o 17:45; "directo" si no hay duración.
-  String _fmt(Duration? d) {
-    if (d == null) return 'directo';
-    String two(int n) => n.toString().padLeft(2, '0');
-    return d.inHours > 0
-        ? '${d.inHours}:${two(d.inMinutes % 60)}:${two(d.inSeconds % 60)}'
-        : '${d.inMinutes}:${two(d.inSeconds % 60)}';
-  }
-
   Future<void> _loadSegments(String id) async {
     try {
       final segs = await _sb.segments(id);
