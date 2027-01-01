@@ -26,7 +26,7 @@ class MediaProxy {
   static final _log = Logger('Proxy');
 
   /// Tamaño de cada petición real a googlevideo.
-  static const chunkSize = 1024 * 1024;
+  static const chunkSize = 4 * 1024 * 1024;
   static const _maxRetries = 8;
 
   HttpServer? _server;

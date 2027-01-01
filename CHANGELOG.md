@@ -4,6 +4,8 @@
 
 - Corregido: los avatares de los canales no se cargaban (URLs sin `https:`), lo que inundaba el log de errores y bloqueaba la interfaz y el proxy local, y la reproducción fallaba.
 - Los nombres de pestañas de canal sin título se toman de la etiqueta de accesibilidad.
+- Menos CPU: se prefiere H.264 (con aceleración por hardware) antes que VP9/AV1, que se decodificaban por CPU.
+- El proxy local pide trozos de 4 MB (antes 1 MB) para reducir cortes.
 - Un doble clic ya no lanza dos cargas simultáneas del mismo vídeo.
 - Las imágenes que no se pueden cargar ya no generan excepciones.
 

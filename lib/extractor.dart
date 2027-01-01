@@ -246,18 +246,33 @@ class Extractor {
 
     final adaptive = formats('adaptiveFormats');
 
-    // Mejor stream de vídeo (mayor bitrate) para cada altura.
+    // Para cada altura: el códec más barato de decodificar (H.264 tiene
+    // aceleración por hardware en casi cualquier equipo; AV1 suele
+    // decodificarse por CPU y dispara el consumo) y, a igualdad, mayor bitrate.
+    int codecRank(String mime) {
+      if (mime.contains('avc1')) return 0;
+      if (mime.contains('vp09') || mime.contains('vp9')) return 1;
+      return 2; // av01 y desconocidos
+    }
+
     final videoByHeight = <int, String>{};
-    final bestBitrate = <int, int>{};
+    final best = <int, (int, int)>{}; // altura → (rank, bitrate)
+    final codecByHeight = <int, String>{};
     for (final f in adaptive) {
-      if (!(f['mimeType'] as String).startsWith('video/')) continue;
+      final mime = f['mimeType'] as String;
+      if (!mime.startsWith('video/')) continue;
       final h = intOf(f, 'height');
       final br = intOf(f, 'bitrate');
-      if (h > 0 && br >= (bestBitrate[h] ?? -1)) {
-        bestBitrate[h] = br;
+      final rank = codecRank(mime);
+      final cur = best[h];
+      if (h > 0 && (cur == null || rank < cur.$1 || (rank == cur.$1 && br >= cur.$2))) {
+        best[h] = (rank, br);
         videoByHeight[h] = f['url'] as String;
+        codecByHeight[h] = mime.contains('codecs="') ? mime.split('codecs="')[1].split('.').first : mime;
       }
     }
+    _log.info('Códec elegido por altura: '
+        '${(codecByHeight.keys.toList()..sort()).reversed.map((h) => '${h}p=${codecByHeight[h]}').join(' ')}');
 
     // YouTube ofrece una pista de audio por idioma (doblajes). Hay que quedarse
     // con la original (`audioIsDefault`) y, entre las de ese idioma, la de
