@@ -81,7 +81,7 @@ class SearchApi {
               title: text(v['title']) ?? '',
               channel: text(v['ownerText']) ?? text(v['longBylineText']) ?? text(v['shortBylineText']),
               thumbnail: thumb(v['thumbnail']),
-              duration: text(v['lengthText']),
+              duration: text(v['lengthText']) ?? (_isLive(v) ? 'directo' : null),
               info: [if (views != null) views, if (when != null) when].join(' · ').ifEmpty,
             ));
           }
@@ -100,6 +100,12 @@ class SearchApi {
     walk(root);
     return hits;
   }
+}
+
+bool _isLive(Map v) {
+  final overlays = v['thumbnailOverlays'];
+  if (overlays is! List) return false;
+  return overlays.any((o) => o is Map && o['thumbnailOverlayTimeStatusRenderer']?['style'] == 'LIVE');
 }
 
 extension on String {

@@ -27,7 +27,8 @@ de macOS y Linux llegarán más adelante.
 - Botón del bicho → *Informar de un problema…*: prepara una incidencia en GitHub
   con el vídeo en reproducción y las últimas líneas del log (ver más abajo)
 
-Limitaciones conocidas: a veces el servidor de vídeo rechaza una petición y el
+Limitaciones conocidas: las cuentas de marca (canales con cuenta propia) no están
+implementadas, solo la cuenta personal; a veces el servidor de vídeo rechaza una petición y el
 arranque tarda 10–20 s (ver el documento de VPN); el almacén seguro del token
 solo está hecho para Windows.
 
@@ -107,6 +108,7 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 | Archivo | Qué hace |
 |---|---|
 | `lib/extractor.dart` | Pide a YouTube las URLs de vídeo (cliente `visionos` de yt-dlp + `visitorData`). Lo más frágil del proyecto. |
+| `lib/search_api.dart` | Búsqueda propia (InnerTube `search`) con lectura tolerante del resultado. |
 | `lib/curl_client.dart` | Cliente HTTP basado en `curl`; YouTube bloquea el de `dart:io`. |
 | `lib/sponsorblock.dart` | API de SponsorBlock (solo envía un prefijo del hash del id). |
 | `lib/main.dart` | Interfaz, reproductor y opciones de línea de comandos. |

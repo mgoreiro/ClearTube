@@ -15,6 +15,13 @@ void main() {
     expect(q.maximized, isTrue);
   });
 
+  test('la pantalla completa del monitor no se toma como ventana normal', () {
+    const screen = Rect.fromLTWH(0, 0, 1920, 1080);
+    expect(WindowPersistence.isWholeDisplay(screen, screen), isTrue);
+    expect(WindowPersistence.isWholeDisplay(const Rect.fromLTWH(1, 0, 1919, 1080), screen), isTrue);
+    expect(WindowPersistence.isWholeDisplay(const Rect.fromLTWH(100, 80, 1280, 720), screen), isFalse);
+  });
+
   test('valores absurdos se ignoran', () {
     expect(WindowPrefs.fromJson({'x': 0, 'y': 0, 'width': 5, 'height': 5}).bounds, isNull);
     expect(WindowPrefs.fromJson({'x': 'a', 'y': 0, 'width': 800, 'height': 600}).bounds, isNull);

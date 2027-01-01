@@ -8,6 +8,9 @@
 - Botón del bicho → «Informar de un problema…»: ventana que explica qué se envía (vídeo en reproducción, versión, sistema y últimas líneas del registro sin direcciones ni tokens), con contacto opcional y botones Enviar / Cancelar. Enviar abre en el navegador el formulario de nuevo issue ya relleno; el registro completo queda en el portapapeles.
 - La app recuerda entre ejecuciones el volumen, la calidad de vídeo elegida y la ventana (tamaño, posición y si estaba maximizada; si un monitor ya no está conectado, se centra).
 - La voz de la intro pasa a ser de software libre (Piper con la voz LJSpeech, de dominio público).
+- Corregido: algunas búsquedas fallaban («noticias», «música»…) por un error de lectura en la librería que se usaba; ahora la búsqueda es propia y tolerante, y muestra visitas y antigüedad.
+- La pantalla completa del vídeo no se guarda como tamaño de ventana: la app nunca abre a pantalla completa.
+- El instalador se comprueba antes de empaquetar (el ejecutable lleva ahora su versión real en las propiedades del archivo).
 - Corregido el abridor de enlaces de Windows con direcciones que contienen `&`.
 
 ## 1.1.1
