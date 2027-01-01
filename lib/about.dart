@@ -279,6 +279,22 @@ const _help = <(String, String)>[
         '(engranaje) puedes cambiar el cliente de YouTube.',
   ),
   (
+    'Atajos de teclado',
+    'Funcionan en toda la ventana, salvo mientras escribes en el buscador: '
+        'Espacio pausa o reanuda; J y L retroceden y adelantan 10 s; las '
+        'flechas izquierda y derecha, 2 s; las flechas arriba y abajo cambian '
+        'el volumen; M silencia; F activa la pantalla completa; N y P pasan al '
+        'vídeo siguiente y anterior de la lista.',
+  ),
+  (
+    'Reanudar y cola',
+    'Si dejas un vídeo a medias, al volver a abrirlo continúa donde lo '
+        'dejaste (un aviso permite empezar desde el principio). Al elegir un '
+        'vídeo de una lista, esa lista pasa a ser la cola: al terminar sigue con '
+        'el siguiente, y los botones de la barra inferior y las teclas N y P '
+        'permiten moverte por ella. Se puede desactivar en Configuración.',
+  ),
+  (
     'Ajustes que se recuerdan',
     'ClearTube recuerda el volumen, la calidad de vídeo que elijas y el tamaño, '
         'la posición y el estado maximizado de la ventana. Si tienes sesión '

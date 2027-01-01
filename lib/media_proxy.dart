@@ -29,6 +29,13 @@ class MediaProxy {
   static const chunkSize = 1024 * 1024;
   static const _maxRetries = 8;
 
+  /// Pedir los trozos con el cliente HTTP de Dart (reutiliza la conexión, sin
+  /// lanzar un `curl` por trozo: menos CPU, sobre todo por el escaneo del
+  /// antivirus a cada proceso) y caer a curl, trozo a trozo, si no responde
+  /// 206. Medido 2027-01-01: 6 min, 128 MB, 1 respaldo, 0 reintentos.
+  static bool useHttpClient = true;
+  static HttpClient? _dart;
+
   HttpServer? _server;
   final _urls = <String, String>{};
   final _primary = <String, String>{}; // URL original (nodo principal) por id
@@ -39,6 +46,8 @@ class MediaProxy {
   static var _statCurls = 0;
   static var _statRequests = 0;
   static var _statRetries = 0;
+  static var _statDart = 0;
+  static var _statFallbacks = 0;
   static var _active = 0;
   Timer? _statsTimer;
 
@@ -55,8 +64,8 @@ class MediaProxy {
       if (_statCurls == 0 && _statRequests == 0 && _active == 0) return;
       _log.info('Tráfico 15 s: ${(_statBytes / 1048576).toStringAsFixed(1)} MB · '
           '$_statCurls curl · $_statRequests peticiones de mpv · $_statRetries reintentos · '
-          '$_active abiertas');
-      _statBytes = _statCurls = _statRequests = _statRetries = 0;
+          '$_active abiertas${useHttpClient ? ' · $_statDart por HTTP propio ($_statFallbacks con curl de respaldo)' : ''}');
+      _statBytes = _statCurls = _statRequests = _statRetries = _statDart = _statFallbacks = 0;
     });
   }
 
@@ -70,6 +79,8 @@ class MediaProxy {
   Future<void> stop() async {
     _statsTimer?.cancel();
     _statsTimer = null;
+    _dart?.close(force: true);
+    _dart = null;
     await _server?.close(force: true);
     _server = null;
     _urls.clear();
@@ -102,7 +113,7 @@ class MediaProxy {
     var outcome = 'completa';
     _active++;
     _statRequests++;
-    Process? proc;
+    void Function()? cancel;
     try {
       int? total;
       while (total == null || pos < total && (wantedEnd == null || pos <= wantedEnd)) {
@@ -122,7 +133,7 @@ class MediaProxy {
         final alt = _alternativeNodeUrl(primary);
         var chunk = await _fetchChunk(real, pos, end);
         for (var retry = 1; chunk.status == 403 && retry <= _maxRetries; retry++) {
-          chunk.process.kill();
+          chunk.cancel();
           _statRetries++;
           if (alt != null) real = identical(real, primary) || real == primary ? alt : primary;
           _urls[id] = real;
@@ -132,7 +143,7 @@ class MediaProxy {
           await Future<void>.delayed(wait);
           chunk = await _fetchChunk(real, pos, end);
         }
-        proc = chunk.process;
+        cancel = chunk.cancel;
         chunks++;
         if (chunk.status != 206 && chunk.status != 200) {
           _log.warning('googlevideo respondió ${chunk.status} al trozo $pos-$end');
@@ -170,8 +181,8 @@ class MediaProxy {
           _statBytes += b.length;
           return b;
         }));
-        proc.kill();
-        proc = null;
+        cancel();
+        cancel = null;
       }
       if (headersSent) await res.close();
     } on SocketException {
@@ -187,7 +198,7 @@ class MediaProxy {
         await res.close();
       } catch (_) {}
     } finally {
-      proc?.kill();
+      cancel?.call();
       _active--;
       _log.info('GET /m/$id ${rangeHeader ?? 'sin rango'} → $chunks trozos · $sent B · '
           '${sw.elapsedMilliseconds} ms · $outcome');
@@ -206,6 +217,44 @@ class MediaProxy {
   /// Pide `bytes=[from]-[to]` con curl. Devuelve el estado, cabeceras útiles y
   /// el cuerpo como flujo (el primer fragmento ya leído junto a las cabeceras).
   static Future<_Chunk> _fetchChunk(String url, int from, int to) async {
+    if (useHttpClient) {
+      try {
+        final c = await _fetchChunkDart(url, from, to);
+        if (c.status == 206 || c.status == 200) {
+          _statDart++;
+          return c;
+        }
+        c.cancel();
+      } catch (_) {
+        // Se cae a curl abajo.
+      }
+      _statFallbacks++;
+    }
+    return _fetchChunkCurl(url, from, to);
+  }
+
+  /// Igual que [_fetchChunkCurl] pero con `dart:io`, manteniendo la conexión.
+  static Future<_Chunk> _fetchChunkDart(String url, int from, int to) async {
+    final client = _dart ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..autoUncompress = false);
+    final req = await client.getUrl(Uri.parse(url));
+    req.followRedirects = true;
+    req.maxRedirects = 5;
+    req.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-$to');
+    final resp = await req.close();
+    int? total;
+    final cr = resp.headers.value(HttpHeaders.contentRangeHeader);
+    if (cr != null) total = int.tryParse(cr.split('/').last);
+    return _Chunk(() {
+      try {
+        req.abort();
+      } catch (_) {}
+    }, resp.statusCode, resp.headers.contentType?.toString(), total, const [], resp);
+  }
+
+  static Future<_Chunk> _fetchChunkCurl(String url, int from, int to) async {
     _statCurls++;
     final proc = await Process.start(CurlHttpClient.binaryInUse, [
       '-sS', '-i', '-L', '--connect-timeout', '15',
@@ -245,9 +294,9 @@ class MediaProxy {
         }
       }
 
-      return _Chunk(proc, status, contentType, total, b.sublist(end + 4), rest());
+      return _Chunk(proc.kill, status, contentType, total, b.sublist(end + 4), rest());
     }
-    return _Chunk(proc, 0, null, null, const [], const Stream.empty());
+    return _Chunk(proc.kill, 0, null, null, const [], const Stream.empty());
   }
 
   static int _indexOfHeaderEnd(List<int> b) {
@@ -259,9 +308,9 @@ class MediaProxy {
 }
 
 class _Chunk {
-  _Chunk(this.process, this.status, this.contentType, this.total, this.firstBody, this.rest);
+  _Chunk(this.cancel, this.status, this.contentType, this.total, this.firstBody, this.rest);
 
-  final Process process;
+  final void Function() cancel;
   final int status;
   final String? contentType;
   final int? total;

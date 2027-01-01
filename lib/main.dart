@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 
 import 'about.dart';
@@ -20,6 +21,8 @@ import 'intro.dart';
 import 'window_state.dart';
 import 'app_log.dart';
 import 'open_url.dart';
+import 'play_queue.dart';
+import 'resume_store.dart';
 import 'auth.dart';
 import 'curl_client.dart';
 import 'secure_token_store.dart';
@@ -53,6 +56,8 @@ class LaunchOptions {
           MapEntry(a.substring(10, a.indexOf('=', 10)), a.substring(a.indexOf('=', 10) + 1)),
     ];
     noProxy = args.contains('--no-proxy');
+    noResume = args.contains('--no-resume');
+    proxyCurl = args.contains('--proxy-curl');
     noUpdateCheck = args.contains('--no-update-check');
     clientOverride = value('client');
     play = value('play');
@@ -64,6 +69,8 @@ class LaunchOptions {
 
   late final List<MapEntry<String, String>> mpvOpts;
   late final bool noProxy;
+  late final bool proxyCurl; // --proxy-curl: trozos con curl en vez del cliente HTTP de Dart
+  late final bool noResume; // --no-resume: ni recordar ni reanudar posiciones (pruebas)
   late final bool noUpdateCheck;
   late final String? clientOverride;
   late final String? play;
@@ -214,6 +221,15 @@ class _HomePageState extends State<HomePage> {
   /// Calidades del vídeo actual y la que está sonando.
   StreamSet? _streams;
   final _stall = StallMonitor();
+  final _queue = PlayQueue<VideoItem>();
+  final _videoKey = GlobalKey<VideoState>();
+  final _resume = ResumeStore(() async {
+    final d = await getApplicationSupportDirectory();
+    return File('${d.path}${Platform.pathSeparator}resume.json');
+  });
+  Timer? _resumeTimer;
+  var _resumeReady = false; // solo se guarda con el vídeo actual ya cargado
+  double _volumeBeforeMute = 100;
   var _videoOff = false; // descodificación de vídeo apagada por estar minimizada
   int? _currentHeight;
 
@@ -244,6 +260,10 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _positionSub = _player.stream.position.listen(_onPosition);
+    if (!widget.options.noResume) {
+      unawaited(_resume.load());
+      _resumeTimer = Timer.periodic(const Duration(seconds: 10), (_) => unawaited(_saveResume()));
+    }
 
     _settings.load().then((_) {
       // --client= de la línea de comandos manda sobre lo guardado (sin guardarlo).
@@ -276,6 +296,7 @@ class _HomePageState extends State<HomePage> {
       // Con sesión iniciada la app abre en Inicio; sin ella, en Buscar.
       if (_loggedIn && widget.options.play == null) unawaited(_openSection('home'));
     });
+    MediaProxy.useHttpClient = !widget.options.proxyCurl;
     if (_useProxy) _proxyReady = _proxy.start();
     _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
 
@@ -340,7 +361,11 @@ class _HomePageState extends State<HomePage> {
     });
     // Reanudar tras una pausa también hace cargar un momento.
     _player.stream.playing.listen((v) {
-      if (v) _stall.quiet(DateTime.now(), const Duration(seconds: 8));
+      if (v) {
+        _stall.quiet(DateTime.now(), const Duration(seconds: 8));
+      } else {
+        unawaited(_saveResume());
+      }
     });
     // Un salto de posición (seek del usuario o de mpv) se anota para diagnóstico.
     var lastPos = Duration.zero;
@@ -352,7 +377,10 @@ class _HomePageState extends State<HomePage> {
       lastPos = p;
     });
     _player.stream.completed.listen((v) {
-      if (v) _mpvLog.info('reproducción completada');
+      if (v) {
+        _mpvLog.info('reproducción completada');
+        unawaited(_onCompleted());
+      }
     });
     _player.stream.tracks.listen((t) => _mpvLog.info(
         'pistas: ${t.video.length} de vídeo, ${t.audio.length} de audio'));
@@ -362,6 +390,8 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     if (WindowPersistence.onMinimizedChanged == _onMinimized) WindowPersistence.onMinimizedChanged = null;
+    _resumeTimer?.cancel();
+    unawaited(_saveResume());
     _positionSub?.cancel();
     _volumeSub?.cancel();
     _settingsTimer?.cancel();
@@ -379,6 +409,7 @@ class _HomePageState extends State<HomePage> {
     final id = _extractor.videoIdFromLink(text);
     _log.info('Acción: enviar texto → ${id != null ? 'enlace de vídeo $id' : 'búsqueda'}');
     if (id != null) {
+      _queue.clear();
       await _playId(id, 'enlace ($id)');
     } else {
       await _search(text);
@@ -434,6 +465,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _playIdImpl(String id, String title) async {
     _log.info('Acción: reproducir $id');
+    await _saveResume(); // lo que se estaba viendo, antes de cambiar
+    _resumeReady = false;
     setState(() {
       _busy = true;
       _status = 'Resolviendo "$title"…';
@@ -444,7 +477,27 @@ class _HomePageState extends State<HomePage> {
         _videoId = id;
         _videoTitle = title;
         unawaited(_loadSegments(id)); // En paralelo: no retrasa la reproducción.
-        await _openWithRetry(id, height: _preferredHeight);
+        final resumeAt = widget.options.noResume ? null : _resume.positionFor(id);
+        await _openWithRetry(id, height: _preferredHeight, resumeAt: resumeAt);
+        _resumeReady = true;
+        if (resumeAt != null) {
+          _log.info('Reanudado en ${resumeAt.inSeconds} s');
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(SnackBar(
+                duration: const Duration(seconds: 8),
+                content: Text('Continúas donde lo dejaste (${_clock(resumeAt)})'),
+                action: SnackBarAction(
+                  label: 'Desde el principio',
+                  onPressed: () {
+                    unawaited(_player.seek(Duration.zero));
+                    unawaited(_resume.forget(id));
+                  },
+                ),
+              ));
+          }
+        }
       }, detail: id);
     } catch (e) {
       // _log.traced ya registró el error con su traza.
@@ -893,8 +946,19 @@ class _HomePageState extends State<HomePage> {
                   'El cambio se aplica al abrir el siguiente vídeo.',
                   style: TextStyle(color: Colors.grey),
                 ),
+                const Divider(height: 24),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reproducir el siguiente al terminar'),
+                  subtitle: const Text('Al acabar un vídeo sigue con el siguiente de la lista de la que lo elegiste.'),
+                  value: _settings.autoplayNext,
+                  onChanged: (v) async {
+                    _settings.autoplayNext = v;
+                    await _settings.save();
+                    setLocal(() {});
+                  },
+                ),
                 if (Platform.isWindows) ...[
-                  const Divider(height: 24),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Intro al abrir la app'),
@@ -1064,14 +1128,118 @@ class _HomePageState extends State<HomePage> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        onTap: () => v.kind == 'video'
-            ? _playId(v.id, v.title)
-            : _openCollection(v),
+        onTap: () => v.kind == 'video' ? _playFromList(v) : _openCollection(v),
       );
+
+  /// Reproduce un vídeo de la lista y la deja como cola: al terminar seguirá
+  /// con el siguiente.
+  void _playFromList(VideoItem v) {
+    final vids = [for (final x in _feed) if (x.kind == 'video') x];
+    _queue.set(vids, vids.indexWhere((x) => x.id == v.id));
+    _playId(v.id, v.title);
+  }
+
+  Future<void> _playNext() async {
+    final n = _queue.peekNext;
+    if (n == null || _busy) return;
+    _queue.moveNext();
+    _log.info('Acción: siguiente de la cola');
+    await _playId(n.id, n.title);
+  }
+
+  Future<void> _playPrevious() async {
+    final n = _queue.peekPrevious;
+    if (n == null || _busy) return;
+    _queue.movePrevious();
+    _log.info('Acción: anterior de la cola');
+    await _playId(n.id, n.title);
+  }
+
+  /// Al terminar un vídeo: se olvida dónde iba y, si procede, sigue la cola.
+  Future<void> _onCompleted() async {
+    final id = _videoId;
+    if (id != null) await _resume.forget(id);
+    if (_settings.autoplayNext && _queue.hasNext && !_busy) {
+      _log.info('Fin del vídeo: sigo con el siguiente de la cola');
+      await _playNext();
+    }
+  }
+
+  Future<void> _saveResume() async {
+    final id = _videoId;
+    if (id == null || !_resumeReady || _busy || widget.options.noResume) return;
+    final dur = _player.state.duration;
+    if (dur <= Duration.zero) return;
+    await _resume.update(id, _player.state.position, dur);
+  }
+
+  static String _clock(Duration d) {
+    final h = d.inHours;
+    final m = (d.inMinutes % 60).toString().padLeft(h > 0 ? 2 : 1, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  }
+
+  /// Atajos de teclado en toda la ventana (los controles del vídeo solo los
+  /// atienden cuando el vídeo tiene el foco). No actúan mientras se escribe.
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isAltPressed || hw.isMetaPressed) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    if (_videoId == null) return KeyEventResult.ignored;
+    final down = e is KeyDownEvent;
+    final k = e.logicalKey;
+    void seekBy(Duration d) {
+      final t = _player.state.position + d;
+      unawaited(_player.seek(t < Duration.zero ? Duration.zero : t));
+    }
+
+    void volumeBy(double d) => unawaited(_player.setVolume((_player.state.volume + d).clamp(0.0, 100.0)));
+
+    if (k == LogicalKeyboardKey.space && down) {
+      unawaited(_player.playOrPause());
+    } else if (k == LogicalKeyboardKey.keyJ) {
+      seekBy(const Duration(seconds: -10));
+    } else if (k == LogicalKeyboardKey.keyL || k == LogicalKeyboardKey.keyI) {
+      seekBy(const Duration(seconds: 10));
+    } else if (k == LogicalKeyboardKey.arrowLeft) {
+      seekBy(const Duration(seconds: -2));
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      seekBy(const Duration(seconds: 2));
+    } else if (k == LogicalKeyboardKey.arrowUp) {
+      volumeBy(5);
+    } else if (k == LogicalKeyboardKey.arrowDown) {
+      volumeBy(-5);
+    } else if (k == LogicalKeyboardKey.keyM && down) {
+      final v = _player.state.volume;
+      if (v > 0) {
+        _volumeBeforeMute = v;
+        unawaited(_player.setVolume(0));
+      } else {
+        unawaited(_player.setVolume(_volumeBeforeMute <= 0 ? 100 : _volumeBeforeMute));
+      }
+    } else if (k == LogicalKeyboardKey.keyF && down) {
+      unawaited(_videoKey.currentState?.toggleFullscreen() ?? Future<void>.value());
+    } else if (k == LogicalKeyboardKey.keyN && down) {
+      unawaited(_playNext());
+    } else if (k == LogicalKeyboardKey.keyP && down) {
+      unawaited(_playPrevious());
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Scaffold(
       appBar: AppBar(
         title: TextField(
           controller: _query,
@@ -1162,11 +1330,21 @@ class _HomePageState extends State<HomePage> {
             flex: 3,
             child: Column(
               children: [
-                Expanded(child: Video(controller: _controller)),
+                Expanded(child: Video(key: _videoKey, controller: _controller)),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   child: Row(
                     children: [
+                      IconButton(
+                        tooltip: _queue.hasPrevious ? 'Anterior (P): ${_queue.peekPrevious!.title}' : 'Anterior (P)',
+                        icon: const Icon(Icons.skip_previous),
+                        onPressed: _queue.hasPrevious && !_busy ? _playPrevious : null,
+                      ),
+                      IconButton(
+                        tooltip: _queue.hasNext ? 'Siguiente (N): ${_queue.peekNext!.title}' : 'Siguiente (N)',
+                        icon: const Icon(Icons.skip_next),
+                        onPressed: _queue.hasNext && !_busy ? _playNext : null,
+                      ),
                       Expanded(
                         child: Text(_status, overflow: TextOverflow.ellipsis),
                       ),
@@ -1289,6 +1467,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

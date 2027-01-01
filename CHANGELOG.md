@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.4.0
+
+- **Atajos de teclado en toda la ventana:** espacio, J/L (±10 s), flechas (±2 s y volumen), M (silenciar), F (pantalla completa), N/P (siguiente y anterior). Antes solo respondían con el foco en el vídeo. No actúan mientras escribes en el buscador.
+- **Reanudar donde lo dejaste:** se guarda el minuto de cada vídeo (`resume.json`, en local, hasta 200 vídeos) y al volver continúa ahí, con un aviso para empezar desde el principio. No se guarda lo que acaba de empezar ni lo que está a punto de acabar.
+- **Cola de reproducción:** al elegir un vídeo de una lista, esa lista es la cola; al terminar sigue con el siguiente (opción en Configuración), con botones de anterior y siguiente en la barra inferior.
+- **Menos carga al descargar:** los trozos de vídeo se piden con el cliente HTTP de la app, que reutiliza la conexión, en lugar de lanzar un `curl` por cada megabyte. Si YouTube no responde a un trozo, ese trozo se pide con `curl` como antes. Medido en un portátil de 4 GB: el sistema baja de ~50 % a ~43 % de CPU y desaparecen ~1 proceso por segundo que el antivirus tenía que escanear. Prueba de 6 minutos: 128 MB, un único respaldo, cero reintentos.
+- **Integración continua en GitHub** (análisis y tests en cada cambio).
+- Opciones de línea de comandos para pruebas: `--no-resume`, `--proxy-curl`.
+- Descartado tras medirlo: la descodificación sin copia de fotogramas no es posible con la gráfica probada (cae a software y gasta más CPU); la configuración actual ya es la mejor de las probadas.
+
 ## 1.3.1
 
 - **Calidad «Automática» en el selector:** vuelve a la recomendada para el equipo sin tocar archivos; muestra la calidad que está usando.

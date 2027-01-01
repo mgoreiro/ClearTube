@@ -33,6 +33,9 @@ class AppSettings {
   /// Consultar al arrancar si hay una versión nueva (una petición a GitHub).
   bool checkUpdates = true;
 
+  /// Al terminar un vídeo, seguir con el siguiente de la lista.
+  bool autoplayNext = true;
+
   /// Intro con logo y voz al abrir la app.
   bool showIntro = true;
 
@@ -63,6 +66,7 @@ class AppSettings {
         if (c != null && clients.containsKey(c)) client = c;
         checkUpdates = (j['checkUpdates'] as bool?) ?? true;
         showIntro = (j['showIntro'] as bool?) ?? true;
+        autoplayNext = (j['autoplayNext'] as bool?) ?? true;
         final vol = j['volume'];
         if (vol is num && vol.isFinite) volume = vol.toDouble().clamp(0, 100);
         final ph = j['preferredHeight'];
@@ -88,6 +92,7 @@ class AppSettings {
         'client': client,
         'checkUpdates': checkUpdates,
         'showIntro': showIntro,
+        'autoplayNext': autoplayNext,
         'volume': volume,
         'preferredHeight': preferredHeight,
         'qualityChosen': qualityChosen,

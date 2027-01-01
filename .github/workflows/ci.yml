@@ -1,0 +1,26 @@
+# Comprueba cada cambio: análisis estático y tests. No compila ni publica nada.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Windows: una de las pruebas usa DPAPI y el resto de la app es de escritorio.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: true
+      - run: flutter pub get
+      # Las «info» del analizador (estilo) no rompen la integración; errores y avisos sí.
+      - run: flutter analyze --no-fatal-infos lib test tool
+      - run: flutter test
