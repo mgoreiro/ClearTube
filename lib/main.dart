@@ -275,7 +275,6 @@ class _HomePageState extends State<HomePage> {
       setState(() => _loggedIn = _auth.isLoggedIn);
       // Con sesión iniciada la app abre en Inicio; sin ella, en Buscar.
       if (_loggedIn && widget.options.play == null) unawaited(_openSection('home'));
-      if (_loggedIn) unawaited(_refreshProfile());
     });
     if (_useProxy) _proxyReady = _proxy.start();
     _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
@@ -693,7 +692,7 @@ class _HomePageState extends State<HomePage> {
                   style: const TextStyle(fontSize: 32, letterSpacing: 4)),
               const SizedBox(height: 12),
               const SizedBox(height: 4),
-              const Text('Si tienes canales de marca, en la página de Google elige el que quieres\nusar: cada uno se guarda como una cuenta distinta.',
+              const Text('Si tienes canales de marca, en la página de Google elige el que quieres usar.',
                   style: TextStyle(fontSize: 12)),
               const SizedBox(height: 8),
               const Text('Esperando a que lo autorices…'),
@@ -723,10 +722,7 @@ class _HomePageState extends State<HomePage> {
       await _auth.completeLogin(code, isCancelled: () => cancelled);
       if (mounted && !cancelled) Navigator.of(context, rootNavigator: true).pop();
       if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
-      if (_loggedIn) {
-        unawaited(_refreshProfile());
-        await _openSection('home');
-      }
+      if (_loggedIn) await _openSection('home');
     } catch (e, st) {
       _log.warning('Login fallido o cancelado', e, st);
       if (mounted) setState(() => _status = 'Login: $e');
@@ -734,59 +730,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _logout() async {
-    _log.info('Acción: cerrar sesión de la cuenta en uso');
+    _log.info('Acción: cerrar sesión');
     await _auth.logout();
     if (!mounted) return;
     setState(() {
-      _loggedIn = _auth.isLoggedIn;
+      _loggedIn = false;
+      _section = 'search';
       _feed = [];
       _feedNext = null;
       _subTabs = [];
     });
-    if (_loggedIn) {
-      unawaited(_refreshProfile());
-      await _openSection('home');
-    } else {
-      setState(() => _section = 'search');
-    }
-  }
-
-  /// Cambia a otra de las cuentas guardadas y recarga Inicio.
-  Future<void> _switchAccount(String id) async {
-    if (id == _auth.active?.id) return;
-    _log.info('Acción: cambiar de cuenta');
-    await _auth.switchTo(id);
-    if (!mounted) return;
-    setState(() {
-      _feed = [];
-      _feedNext = null;
-      _subTabs = [];
-    });
-    unawaited(_refreshProfile());
-    await _openSection('home');
-  }
-
-  String _accountLabel(Account a) => a.name ?? 'Cuenta ${_auth.accounts.indexOf(a) + 1}';
-
-  /// Averigua el nombre de la cuenta en uso si aún no se conoce.
-  Future<void> _refreshProfile() async {
-    final a = _auth.active;
-    if (a == null || a.name != null) return;
-    final p = await _tv.accountProfile();
-    if (p == null) return;
-    await _auth.setProfile(a.id, name: p.name, avatar: p.avatar);
-    _log.info('Cuenta identificada (${_auth.accounts.length} guardadas)');
-    if (mounted) setState(() {});
-  }
-
-  void _onAccountMenu(String v) {
-    if (v == 'add') {
-      unawaited(_login());
-    } else if (v == 'out') {
-      unawaited(_logout());
-    } else if (v.startsWith('use:')) {
-      unawaited(_switchAccount(v.substring(4)));
-    }
   }
 
   // --- Listas de la cuenta -----------------------------------------------
@@ -1163,22 +1116,11 @@ class _HomePageState extends State<HomePage> {
           ),
           if (_loggedIn)
             PopupMenuButton<String>(
-              tooltip: 'Cuenta: ${_accountLabel(_auth.active!)}',
+              tooltip: 'Cuenta',
               icon: const Icon(Icons.account_circle),
-              onSelected: _onAccountMenu,
-              itemBuilder: (_) => [
-                for (final a in _auth.accounts)
-                  CheckedPopupMenuItem(
-                    value: 'use:${a.id}',
-                    checked: a.id == _auth.active?.id,
-                    child: Text(_accountLabel(a)),
-                  ),
-                const PopupMenuDivider(),
-                const PopupMenuItem(value: 'add', child: Text('Añadir otra cuenta o canal…')),
-                PopupMenuItem(
-                  value: 'out',
-                  child: Text('Cerrar sesión de ${_accountLabel(_auth.active!)}'),
-                ),
+              onSelected: (_) => _logout(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'logout', child: Text('Cerrar sesión')),
               ],
             )
           else
