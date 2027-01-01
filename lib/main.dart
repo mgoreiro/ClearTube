@@ -157,6 +157,19 @@ class _HomePageState extends State<HomePage> {
   static final _log = Logger('UI');
   static final _mpvLog = Logger('mpv');
 
+  /// Avisos de mpv que salen en cada arranque sin consecuencias:
+  /// - `osc`: la barra de control de mpv no existe en media_kit.
+  /// - `dxva2-egl`: una de las rutas de descodificación por hardware que mpv
+  ///   prueba y descarta; luego usa `d3d11va-copy`.
+  /// - `file cache`: mpv intenta una caché en disco que no se usa.
+  /// - `plaintext playlist`: se abre un enlace suelto, no una lista.
+  static final _harmlessMpv = [
+    RegExp(r'property not found _setProperty\(osc'),
+    RegExp(r'dxva2-egl\] Failed to create EGL surface'),
+    RegExp(r'Failed to create file cache'),
+    RegExp(r'Reading plaintext playlist'),
+  ];
+
   final _extractor = Extractor();
 
   /// En escritorio, mpv no descarga de googlevideo directamente sino a través
@@ -262,6 +275,7 @@ class _HomePageState extends State<HomePage> {
       setState(() => _loggedIn = _auth.isLoggedIn);
       // Con sesión iniciada la app abre en Inicio; sin ella, en Buscar.
       if (_loggedIn && widget.options.play == null) unawaited(_openSection('home'));
+      if (_loggedIn) unawaited(_refreshProfile());
     });
     if (_useProxy) _proxyReady = _proxy.start();
     _log.info('Descarga de medios: ${_useProxy ? 'a través del proxy local (curl)' : 'directa desde mpv'}');
@@ -299,6 +313,10 @@ class _HomePageState extends State<HomePage> {
         // trace); no es un error real y llega a miles.
         case _ when l.prefix == 'overflow':
           _mpvLog.fine(msg);
+        // Mensajes habituales que no indican ningún problema real (mpv o
+        // media_kit los emiten siempre en Windows): no se marcan como error.
+        case _ when _harmlessMpv.any((r) => r.hasMatch(msg)):
+          _mpvLog.info('$msg (habitual, sin importancia)');
         case 'fatal' || 'error':
           _mpvLog.severe(msg);
         case 'warn':
@@ -611,6 +629,17 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// Vuelve a la calidad recomendada por el equipo (deja de ser «elegida»).
+  Future<void> _useAutoQuality() async {
+    final set = _streams;
+    _settings.qualityChosen = false;
+    unawaited(_settings.save());
+    await _autoHeight();
+    if (!mounted) return;
+    setState(() {});
+    if (set != null) await _changeQuality(set.pick(_preferredHeight).height, auto: true);
+  }
+
   Future<void> _changeQuality(int height, {bool auto = false}) async {
     final set = _streams;
     if (set == null || height == _currentHeight) return;
@@ -663,6 +692,10 @@ class _HomePageState extends State<HomePage> {
               SelectableText(code.userCode,
                   style: const TextStyle(fontSize: 32, letterSpacing: 4)),
               const SizedBox(height: 12),
+              const SizedBox(height: 4),
+              const Text('Si tienes canales de marca, en la página de Google elige el que quieres\nusar: cada uno se guarda como una cuenta distinta.',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
               const Text('Esperando a que lo autorices…'),
               const SizedBox(height: 8),
               const LinearProgressIndicator(),
@@ -690,7 +723,10 @@ class _HomePageState extends State<HomePage> {
       await _auth.completeLogin(code, isCancelled: () => cancelled);
       if (mounted && !cancelled) Navigator.of(context, rootNavigator: true).pop();
       if (mounted) setState(() => _loggedIn = _auth.isLoggedIn);
-      if (_loggedIn) await _openSection('home');
+      if (_loggedIn) {
+        unawaited(_refreshProfile());
+        await _openSection('home');
+      }
     } catch (e, st) {
       _log.warning('Login fallido o cancelado', e, st);
       if (mounted) setState(() => _status = 'Login: $e');
@@ -698,16 +734,59 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _logout() async {
-    _log.info('Acción: cerrar sesión');
+    _log.info('Acción: cerrar sesión de la cuenta en uso');
     await _auth.logout();
     if (!mounted) return;
     setState(() {
-      _loggedIn = false;
-      _section = 'search';
+      _loggedIn = _auth.isLoggedIn;
       _feed = [];
       _feedNext = null;
       _subTabs = [];
     });
+    if (_loggedIn) {
+      unawaited(_refreshProfile());
+      await _openSection('home');
+    } else {
+      setState(() => _section = 'search');
+    }
+  }
+
+  /// Cambia a otra de las cuentas guardadas y recarga Inicio.
+  Future<void> _switchAccount(String id) async {
+    if (id == _auth.active?.id) return;
+    _log.info('Acción: cambiar de cuenta');
+    await _auth.switchTo(id);
+    if (!mounted) return;
+    setState(() {
+      _feed = [];
+      _feedNext = null;
+      _subTabs = [];
+    });
+    unawaited(_refreshProfile());
+    await _openSection('home');
+  }
+
+  String _accountLabel(Account a) => a.name ?? 'Cuenta ${_auth.accounts.indexOf(a) + 1}';
+
+  /// Averigua el nombre de la cuenta en uso si aún no se conoce.
+  Future<void> _refreshProfile() async {
+    final a = _auth.active;
+    if (a == null || a.name != null) return;
+    final p = await _tv.accountProfile();
+    if (p == null) return;
+    await _auth.setProfile(a.id, name: p.name, avatar: p.avatar);
+    _log.info('Cuenta identificada (${_auth.accounts.length} guardadas)');
+    if (mounted) setState(() {});
+  }
+
+  void _onAccountMenu(String v) {
+    if (v == 'add') {
+      unawaited(_login());
+    } else if (v == 'out') {
+      unawaited(_logout());
+    } else if (v.startsWith('use:')) {
+      unawaited(_switchAccount(v.substring(4)));
+    }
   }
 
   // --- Listas de la cuenta -----------------------------------------------
@@ -1084,11 +1163,22 @@ class _HomePageState extends State<HomePage> {
           ),
           if (_loggedIn)
             PopupMenuButton<String>(
-              tooltip: 'Cuenta',
+              tooltip: 'Cuenta: ${_accountLabel(_auth.active!)}',
               icon: const Icon(Icons.account_circle),
-              onSelected: (_) => _logout(),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'logout', child: Text('Cerrar sesión')),
+              onSelected: _onAccountMenu,
+              itemBuilder: (_) => [
+                for (final a in _auth.accounts)
+                  CheckedPopupMenuItem(
+                    value: 'use:${a.id}',
+                    checked: a.id == _auth.active?.id,
+                    child: Text(_accountLabel(a)),
+                  ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(value: 'add', child: Text('Añadir otra cuenta o canal…')),
+                PopupMenuItem(
+                  value: 'out',
+                  child: Text('Cerrar sesión de ${_accountLabel(_auth.active!)}'),
+                ),
               ],
             )
           else
@@ -1156,15 +1246,18 @@ class _HomePageState extends State<HomePage> {
                         const Icon(Icons.high_quality, size: 18),
                         const SizedBox(width: 6),
                         DropdownButton<int>(
-                          value: _streams!.heights.contains(_currentHeight)
-                              ? _currentHeight
-                              : null,
+                          value: !_settings.qualityChosen
+                              ? 0
+                              : (_streams!.heights.contains(_currentHeight) ? _currentHeight : null),
                           underline: const SizedBox.shrink(),
                           items: [
+                            DropdownMenuItem(value: 0, child: Text('Automática · ${_currentHeight}p')),
                             for (final h in _streams!.heights)
                               DropdownMenuItem(value: h, child: Text('${h}p')),
                           ],
-                          onChanged: _busy ? null : (h) => _changeQuality(h!),
+                          onChanged: _busy
+                              ? null
+                              : (h) => h == 0 ? _useAutoQuality() : _changeQuality(h!),
                         ),
                       ],
                     ],

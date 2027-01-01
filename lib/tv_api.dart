@@ -63,6 +63,14 @@ class TvPage {
   final List<TvTab> tabs;
 }
 
+/// Nombre y foto de una cuenta de YouTube.
+class AccountProfile {
+  AccountProfile({required this.name, this.byline, this.avatar});
+  final String name;
+  final String? byline;
+  final String? avatar;
+}
+
 /// Consultas a YouTube con la sesión iniciada, como cliente "TV" (el único
 /// que acepta el token del login por código; ver docs). Es lo mismo que hace
 /// SmartTube en MediaServiceCore. La reproducción NO pasa por aquí: va por el
@@ -77,7 +85,7 @@ class TvApi {
 
   static const _version = '7.20240724.13.00';
   static const _ua = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
-  static const _url = 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false';
+  static String _endpoint(String name) => 'https://www.youtube.com/youtubei/v1/$name?prettyPrint=false';
 
   // Identificadores de lo que se puede abrir.
   static const home = 'FEwhat_to_watch';
@@ -85,12 +93,13 @@ class TvApi {
   static const history = 'FEhistory';
   static const library = 'FElibrary';
 
-  Future<Map<String, dynamic>> _post(Map<String, dynamic> extra, String what) =>
-      _log.traced('browse', () async {
+  Future<Map<String, dynamic>> _post(Map<String, dynamic> extra, String what,
+          {String endpoint = 'browse'}) =>
+      _log.traced(endpoint, () async {
         final token = await _auth.accessToken();
         if (token == null) throw StateError('No has iniciado sesión');
         final r = await _http.post(
-          Uri.parse(_url),
+          Uri.parse(_endpoint(endpoint)),
           headers: {
             'Authorization': 'Bearer $token',
             'Content-Type': 'application/json',
@@ -116,6 +125,67 @@ class TvApi {
         }
         return jsonDecode(r.body) as Map<String, dynamic>;
       }, detail: what);
+
+  /// Nombre y foto de la cuenta en uso (cuenta personal o canal de marca).
+  /// Null si no se pudo averiguar: la app muestra entonces «Cuenta N».
+  Future<AccountProfile?> accountProfile() async {
+    Map<String, dynamic> root;
+    try {
+      root = await _post({
+        'accountReadMask': {'returnOwner': true, 'returnBrandAccounts': true, 'returnPersonaAccounts': false},
+      }, 'cuenta', endpoint: 'account/accounts_list');
+    } catch (_) {
+      // Por si el servidor no admite la máscara: se repite sin ella.
+      try {
+        root = await _post({}, 'cuenta', endpoint: 'account/accounts_list');
+      } catch (e) {
+        _log.warning('No se pudo pedir el perfil de la cuenta: $e');
+        return null;
+      }
+    }
+    final p = parseAccountProfile(root);
+    if (p == null) {
+      // Solo los nombres de los campos: el contenido lleva datos personales.
+      _log.warning('No se reconoció la respuesta de cuentas; campos: ${_keyShape(root, 4)}');
+    }
+    return p;
+  }
+
+  /// Interpreta la respuesta de `account/accounts_list`: toma la cuenta marcada
+  /// como seleccionada o, si ninguna lo está, la primera.
+  static AccountProfile? parseAccountProfile(Map<String, dynamic> root) {
+    final items = <Map>[];
+    void walk(dynamic n) {
+      if (n is Map) {
+        final it = n['accountItem'];
+        if (it is Map) items.add(it);
+        n.values.forEach(walk);
+      } else if (n is List) {
+        n.forEach(walk);
+      }
+    }
+
+    walk(root);
+    if (items.isEmpty) return null;
+    final chosen = items.firstWhere((i) => i['isSelected'] == true, orElse: () => items.first);
+    final name = _text(chosen['accountName']);
+    if (name == null || name.trim().isEmpty) return null;
+    return AccountProfile(
+      name: name.trim(),
+      byline: _text(chosen['accountByline']),
+      avatar: _lastThumb(chosen['accountPhoto']),
+    );
+  }
+
+  /// Estructura (solo claves) de un JSON, hasta [depth] niveles; para el log.
+  static String _keyShape(dynamic n, int depth) {
+    if (depth == 0) return '…';
+    if (n is Map) {
+      return '{${n.entries.take(8).map((e) => '${e.key}:${_keyShape(e.value, depth - 1)}').join(',')}}';
+    }
+    if (n is List) return n.isEmpty ? '[]' : '[${_keyShape(n.first, depth - 1)}]';
+    return '';
+  }
 
   /// Primera página de una sección (Inicio, Historial...).
   Future<TvPage> section(String browseId, {String? params}) async =>

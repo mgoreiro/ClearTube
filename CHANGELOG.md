@@ -1,6 +1,13 @@
 # Cambios
 
-## 1.2.2
+## 1.3.0
+
+- **Varias cuentas y canales de marca:** el icono de cuenta lista las identidades guardadas, permite cambiar de una a otra, añadir otra («Añadir otra cuenta o canal…») y cerrar la sesión solo de la que está en uso. El canal de marca se elige en la página de Google al autorizar el código; cada uno se guarda con su propio permiso. Los nombres se obtienen de YouTube y, si no se reconocen, aparecen como «Cuenta N». Quien ya tenía una sesión la conserva.
+- **Calidad «Automática» en el selector:** vuelve a la recomendada para el equipo sin tocar archivos; muestra la calidad que está usando.
+- **Registro más limpio:** cuatro avisos de mpv que salen en cada arranque sin consecuencias dejan de aparecer como errores o avisos.
+- Incluye lo de la 1.2.2 (no publicada aparte):
+
+### Cambios de la 1.2.2
 
 - **Baja de calidad automática:** si mpv se queda sin datos 3 veces en un minuto, la app baja un escalón (1080 → 720 → 480 → 360), lo avisa con un mensaje y lo anota en el log. Solo vale para esa sesión: no sustituye a la calidad que hayas elegido. No cuenta la carga inicial, los saltos de posición ni las pausas.
 - **Ventana minimizada:** se detiene la descodificación del vídeo (el audio sigue) y se reactiva al restaurar, para gastar menos CPU escuchando música.

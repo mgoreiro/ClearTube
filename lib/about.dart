@@ -258,7 +258,11 @@ const _help = <(String, String)>[
         'introdúcelo y autoriza. Así aparecen tu Inicio, Suscripciones, '
         'Historial y Biblioteca. La reproducción sigue siendo anónima; ClearTube '
         'no guarda tu contraseña, solo un permiso que puedes revocar en '
-        'myaccount.google.com/permissions o cerrando sesión desde la app.',
+        'myaccount.google.com/permissions o cerrando sesión desde la app. Puedes '
+        'guardar varias cuentas, y cada canal de marca cuenta como una: en la '
+        'página de Google elige el canal que quieres usar y, con «Añadir otra '
+        'cuenta o canal…» en el icono de cuenta, repite el proceso con otro. '
+        'Desde ese mismo menú cambias de una a otra.',
   ),
   (
     'Suscripciones, listas y canales',

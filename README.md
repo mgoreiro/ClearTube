@@ -8,13 +8,14 @@ reproductor de YouTube, así que los anuncios nunca llegan a pedirse.
 
 ## Estado
 
-**Versión 1.2.2.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
+**Versión 1.3.0.** Funciona en Windows (hay instalador). Linux, macOS e iOS están
 configurados en el proyecto pero no se han compilado ni probado: las versiones
 de macOS y Linux llegarán más adelante.
 
 - Buscar o pegar un enlace (`watch`, `youtu.be`, `shorts`, `embed`, `music.`)
 - Reproducción con libmpv, vídeo y audio separados, hasta 2160p
 - Calidad por defecto según el equipo (720p con 4 GB de RAM o menos, o pantalla de menos de 1080 px; 480p con 2,5 GB o menos; 1080p en el resto) hasta que elijas una.
+- Varias cuentas y canales de marca: cada identidad se guarda por separado y se cambia de una a otra desde el icono de cuenta.
 - Si la reproducción se corta varias veces seguidas, baja sola un escalón de calidad (y lo avisa); al minimizar la ventana se detiene la descodificación del vídeo y el audio sigue.
 - Selector de calidad que conserva la posición; pista de audio original
 - SponsorBlock: salta patrocinios, autopromoción y peticiones de suscripción
@@ -36,7 +37,7 @@ solo está hecho para Windows.
 
 ## Instalación (Windows)
 
-Descarga `ClearTube-1.2.2-setup.exe` desde la sección
+Descarga `ClearTube-1.3.0-setup.exe` desde la sección
 [Releases](https://github.com/mgoreiro/ClearTube/releases) y ejecútalo. No
 necesita permisos de administrador. Windows puede mostrar el aviso de
 SmartScreen porque el instalador no está firmado: «Más información» → «Ejecutar
@@ -137,8 +138,8 @@ Después se lee el log. Es la forma rápida de reproducir un fallo.
 ## Datos que guarda la app
 
 En `%APPDATA%\dev.cleartube\cleartube\` (Windows): `settings.json` (ajustes,
-volumen y calidad), `window.json` (ventana), `session.bin` (permiso de la cuenta,
-cifrado con DPAPI) y la carpeta `logs`. Desinstalar ofrece borrarlos.
+volumen y calidad), `window.json` (ventana), `session.bin` (permisos de las cuentas,
+cifrados con DPAPI) y la carpeta `logs`. Desinstalar ofrece borrarlos.
 
 ## Actualizaciones
 

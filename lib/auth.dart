@@ -43,12 +43,58 @@ class FileTokenStore implements TokenStore {
 /// Con la sesión iniciada YouTube no pide la prueba anti-bot.
 ///
 /// Los identificadores de cliente son los públicos de la app de YouTube TV.
+/// Una identidad guardada (cuenta personal o canal de marca): cada una tiene
+/// su propio token. Cuál de ellas es la que se autoriza se elige en la página
+/// de Google al introducir el código.
+class Account {
+  Account({
+    required this.id,
+    this.name,
+    this.avatar,
+    this.accessToken,
+    required this.refreshToken,
+    DateTime? expiresAt,
+  }) : expiresAt = expiresAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+  final String id;
+  String? name;
+  String? avatar;
+  String? accessToken;
+  String refreshToken;
+  DateTime expiresAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (name != null) 'name': name,
+        if (avatar != null) 'avatar': avatar,
+        'access_token': accessToken,
+        'refresh_token': refreshToken,
+        'expires_at': expiresAt.millisecondsSinceEpoch,
+      };
+
+  static Account? fromJson(Object? o) {
+    if (o is! Map) return null;
+    final refresh = o['refresh_token'];
+    final id = o['id'];
+    if (refresh is! String || id is! String) return null;
+    return Account(
+      id: id,
+      name: o['name'] as String?,
+      avatar: o['avatar'] as String?,
+      accessToken: o['access_token'] as String?,
+      refreshToken: refresh,
+      expiresAt: DateTime.fromMillisecondsSinceEpoch((o['expires_at'] as num?)?.toInt() ?? 0),
+    );
+  }
+}
+
 class YtAuth {
-  YtAuth(this.store);
+  YtAuth(this.store, {http.Client? client}) : _client = client ?? http.Client();
 
   static final _log = Logger('Auth');
 
   final TokenStore store;
+  final http.Client _client;
 
   static const _clientId =
       '861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com';
@@ -58,11 +104,25 @@ class YtAuth {
   static const _deviceUrl = 'https://www.youtube.com/o/oauth2/device/code';
   static const _tokenUrl = 'https://www.youtube.com/o/oauth2/token';
 
-  String? _accessToken;
-  String? _refreshToken;
-  DateTime _expiresAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final _accounts = <Account>[];
+  String? _activeId;
 
-  bool get isLoggedIn => _refreshToken != null;
+  /// Cuentas guardadas (solo lectura).
+  List<Account> get accounts => List.unmodifiable(_accounts);
+
+  /// La cuenta en uso, o null si no hay ninguna.
+  Account? get active {
+    for (final a in _accounts) {
+      if (a.id == _activeId) return a;
+    }
+    return null;
+  }
+
+  bool get isLoggedIn => active != null;
+
+  static String _newId() => List.generate(
+          6, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'))
+      .join();
 
   Future<void> load() async {
     try {
@@ -71,41 +131,92 @@ class YtAuth {
         _log.info('Sin sesión guardada');
         return;
       }
-      final j = jsonDecode(raw) as Map;
-      _accessToken = j['access_token'] as String?;
-      _refreshToken = j['refresh_token'] as String?;
-      _expiresAt = DateTime.fromMillisecondsSinceEpoch(j['expires_at'] as int);
-      _log.info('Sesión recuperada del almacén seguro');
+      parseStored(raw);
+      _log.info('Sesión recuperada del almacén seguro (${_accounts.length} cuenta(s))');
     } catch (e) {
       // Datos corruptos o almacén no disponible: se pide iniciar sesión de nuevo.
       _log.warning('No se pudo leer la sesión guardada: $e');
     }
   }
 
-  /// Cierra la sesión: revoca el token en Google y borra lo guardado.
-  Future<void> logout() async {
-    final refresh = _refreshToken;
-    _accessToken = _refreshToken = null;
-    if (refresh != null) {
-      try {
-        final r = await http.post(
-          Uri.parse('https://oauth2.googleapis.com/revoke'),
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: {'token': refresh},
-        );
-        _log.info('Revocación del token → HTTP ${r.statusCode}');
-      } catch (e) {
-        _log.warning('No se pudo revocar el token (se borra igualmente en local): $e');
+  /// Interpreta lo guardado: formato nuevo (varias cuentas) o el de las
+  /// versiones anteriores (un único token).
+  void parseStored(String raw) {
+    _accounts.clear();
+    _activeId = null;
+    final j = jsonDecode(raw) as Map;
+    if (j['accounts'] is List) {
+      for (final o in j['accounts'] as List) {
+        final a = Account.fromJson(o);
+        if (a != null) _accounts.add(a);
       }
+      final act = j['active'];
+      _activeId = _accounts.any((a) => a.id == act) ? act as String : _accounts.firstOrNull?.id;
+    } else if (j['refresh_token'] is String) {
+      final a = Account(
+        id: _newId(),
+        accessToken: j['access_token'] as String?,
+        refreshToken: j['refresh_token'] as String,
+        expiresAt: DateTime.fromMillisecondsSinceEpoch((j['expires_at'] as num?)?.toInt() ?? 0),
+      );
+      _accounts.add(a);
+      _activeId = a.id;
     }
-    await store.delete();
-    _log.info('Sesión cerrada');
+  }
+
+  /// Cambia a otra cuenta guardada.
+  Future<void> switchTo(String id) async {
+    if (!_accounts.any((a) => a.id == id)) return;
+    _activeId = id;
+    await _save();
+    _log.info('Cuenta activa cambiada (${_accounts.length} guardadas)');
+  }
+
+  /// Guarda el nombre y la foto de una cuenta (se obtienen de YouTube).
+  Future<void> setProfile(String id, {String? name, String? avatar}) async {
+    for (final a in _accounts) {
+      if (a.id != id) continue;
+      if (name != null) a.name = name;
+      if (avatar != null) a.avatar = avatar;
+    }
+    await _save();
+  }
+
+  /// Quita una cuenta: revoca su token en Google y la borra de lo guardado.
+  Future<void> remove(String id) async {
+    final i = _accounts.indexWhere((a) => a.id == id);
+    if (i < 0) return;
+    final refresh = _accounts[i].refreshToken;
+    _accounts.removeAt(i);
+    if (_activeId == id) _activeId = _accounts.firstOrNull?.id;
+    try {
+      final r = await _client.post(
+        Uri.parse('https://oauth2.googleapis.com/revoke'),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: {'token': refresh},
+      );
+      _log.info('Revocación del token → HTTP ${r.statusCode}');
+    } catch (e) {
+      _log.warning('No se pudo revocar el token (se borra igualmente en local): $e');
+    }
+    if (_accounts.isEmpty) {
+      await store.delete();
+    } else {
+      await _save();
+    }
+    _log.info('Cuenta quitada (quedan ${_accounts.length})');
+  }
+
+  /// Cierra la sesión de la cuenta en uso.
+  Future<void> logout() async {
+    final a = active;
+    if (a != null) await remove(a.id);
   }
 
   Future<void> _save() => store.write(jsonEncode({
-        'access_token': _accessToken,
-        'refresh_token': _refreshToken,
-        'expires_at': _expiresAt.millisecondsSinceEpoch,
+        'version': 2,
+        'active': _activeId,
+        'accounts': [for (final a in _accounts) a.toJson()],
       }));
 
   /// Paso 1: pide un código para mostrar al usuario.
@@ -113,7 +224,7 @@ class YtAuth {
     final deviceId = List.generate(
             16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'))
         .join();
-    final r = await http.post(
+    final r = await _client.post(
       Uri.parse(_deviceUrl),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({
@@ -144,7 +255,7 @@ class YtAuth {
     while (DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(Duration(seconds: interval));
       if (isCancelled?.call() ?? false) throw StateError('Login cancelado');
-      final r = await http.post(
+      final r = await _client.post(
         Uri.parse(_tokenUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -175,38 +286,54 @@ class YtAuth {
     throw TimeoutException('El código ha caducado');
   }
 
-  Future<void> _store(Map<String, dynamic> j) async {
-    _accessToken = j['access_token'] as String;
-    _refreshToken = (j['refresh_token'] as String?) ?? _refreshToken;
-    _expiresAt = DateTime.now()
+  /// Guarda los tokens recibidos. Sin [account] se crea una cuenta nueva y se
+  /// activa (login); con [account] se renuevan los de esa cuenta.
+  Future<void> _store(Map<String, dynamic> j, {Account? account}) async {
+    final expires = DateTime.now()
         .add(Duration(seconds: ((j['expires_in'] as num?) ?? 3600).toInt() - 60));
+    if (account != null) {
+      account.accessToken = j['access_token'] as String;
+      account.refreshToken = (j['refresh_token'] as String?) ?? account.refreshToken;
+      account.expiresAt = expires;
+    } else {
+      final a = Account(
+        id: _newId(),
+        accessToken: j['access_token'] as String,
+        refreshToken: j['refresh_token'] as String,
+        expiresAt: expires,
+      );
+      _accounts.add(a);
+      _activeId = a.id;
+    }
     await _save();
   }
 
-  /// Token válido, renovándolo si ha caducado. Null si no hay sesión.
+  /// Token válido de la cuenta en uso, renovándolo si ha caducado. Null si no
+  /// hay sesión.
   Future<String?> accessToken() async {
-    if (_refreshToken == null) return null;
-    if (DateTime.now().isAfter(_expiresAt) || _accessToken == null) {
-      final r = await http.post(
+    final acc = active;
+    if (acc == null) return null;
+    if (DateTime.now().isAfter(acc.expiresAt) || acc.accessToken == null) {
+      final r = await _client.post(
         Uri.parse(_tokenUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'client_id': _clientId,
           'client_secret': _clientSecret,
-          'refresh_token': _refreshToken,
+          'refresh_token': acc.refreshToken,
           'grant_type': 'refresh_token',
         }),
       );
       final j = jsonDecode(r.body) as Map<String, dynamic>;
       if (j['error'] != null) {
-        _log.warning('Renovación rechazada (${j['error']}): se cierra la sesión');
-        await logout();
+        _log.warning('Renovación rechazada (${j['error']}): se quita la cuenta');
+        await remove(acc.id);
         return null;
       }
-      await _store(j);
+      await _store(j, account: acc);
       _log.info('Token renovado');
     }
-    return _accessToken;
+    return acc.accessToken;
   }
 }
 
