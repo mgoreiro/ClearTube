@@ -6,7 +6,7 @@
 /// (lo comprueba test/app_info_test.dart).
 class AppInfo {
   static const name = 'ClearTube';
-  static const version = '2.0.0';
+  static const version = '2.0.1';
   static const tagline = 'Cliente de YouTube sin anuncios para escritorio';
 
   static const developer = 'Miguel González Oreiro';

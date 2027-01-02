@@ -1,5 +1,9 @@
 # Cambios
 
+## 2.0.1
+
+- **Corregido (ticket #1):** si googlevideo rechazaba con 403 todas las peticiones de un vídeo (por ejemplo tras varias búsquedas en la barra), el vídeo se cortaba y se quedaba sin audio hasta reabrirlo. Ahora, tras varios 403 seguidos, la app pide a YouTube URLs nuevas del mismo vídeo y calidad y sigue reproduciendo sin que hagas nada. Límite de 6 renovaciones cada 10 minutos, una como mínimo cada 15 s.
+
 ## 2.0.0
 
 Reúne todo lo hecho desde la 1.2.1.

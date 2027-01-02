@@ -39,6 +39,23 @@ class MediaProxy {
   HttpServer? _server;
   final _urls = <String, String>{};
   final _primary = <String, String>{}; // URL original (nodo principal) por id
+  final _kinds = <String, String>{}; // 'video' | 'audio' por id
+
+  /// Pide a la app URLs nuevas del vídeo que suena (clave `video` y, si lo hay,
+  /// `audio`). Se usa cuando googlevideo sigue dando 403 con las actuales: una
+  /// URL caducada o invalidada no se arregla reintentando. Null si no puede.
+  Future<Map<String, String>?> Function()? refreshUrls;
+
+  /// Tras cuántos reintentos con 403 seguidos se intenta renovar las URLs.
+  static const renewAfterRetries = 3;
+
+  /// Mínimo entre renovaciones y máximo por ventana, para no entrar en bucle.
+  static Duration minRenewGap = const Duration(seconds: 15);
+  static const _maxRenewals = 6;
+  static const _renewWindow = Duration(minutes: 10);
+  final _renewTimes = <DateTime>[];
+  Future<bool>? _renewing;
+  var _generation = 0; // sube con cada renovación correcta
   var _next = 0;
 
   // Contadores para el diagnóstico (se vuelcan al log cada 15 s si hubo tráfico).
@@ -70,9 +87,10 @@ class MediaProxy {
   }
 
   /// Devuelve la URL local equivalente a [realUrl].
-  String register(String realUrl) {
+  String register(String realUrl, {String kind = 'video'}) {
     final id = '${_next++}';
     _urls[id] = realUrl;
+    _kinds[id] = kind;
     return 'http://127.0.0.1:${_server!.port}/m/$id';
   }
 
@@ -84,6 +102,51 @@ class MediaProxy {
     await _server?.close(force: true);
     _server = null;
     _urls.clear();
+    _primary.clear();
+    _kinds.clear();
+  }
+
+  /// Renueva las URLs de todas las peticiones (una sola renovación a la vez;
+  /// las demás esperan a la misma). True si hay URLs nuevas.
+  Future<bool> _renewUrls() {
+    final running = _renewing;
+    if (running != null) return running;
+    final f = _doRenew().whenComplete(() => _renewing = null);
+    return _renewing = f;
+  }
+
+  Future<bool> _doRenew() async {
+    final refresh = refreshUrls;
+    if (refresh == null) return false;
+    final now = DateTime.now();
+    _renewTimes.removeWhere((t) => now.difference(t) > _renewWindow);
+    if (_renewTimes.length >= _maxRenewals ||
+        (_renewTimes.isNotEmpty && now.difference(_renewTimes.last) < minRenewGap)) {
+      _log.info('Renovación de URLs omitida (demasiado reciente o demasiadas seguidas)');
+      return false;
+    }
+    _renewTimes.add(now);
+    try {
+      final fresh = await refresh().timeout(const Duration(seconds: 25));
+      if (fresh == null || fresh['video'] == null) {
+        _log.warning('No se pudieron obtener URLs nuevas');
+        return false;
+      }
+      var n = 0;
+      for (final id in _urls.keys.toList()) {
+        final url = fresh[_kinds[id] ?? 'video'];
+        if (url == null) continue;
+        _urls[id] = url;
+        _primary[id] = url;
+        n++;
+      }
+      _generation++;
+      _log.info('URLs renovadas ($n flujos) tras 403 persistentes');
+      return n > 0;
+    } catch (e) {
+      _log.warning('Fallo al renovar las URLs: $e');
+      return false;
+    }
   }
 
   /// Interpreta `bytes=a-b` / `bytes=a-`. Devuelve (inicio, fin o null).
@@ -129,18 +192,33 @@ class MediaProxy {
         // URLs válidas, en cualquiera de sus nodos (observado 2026-12-31). Se
         // reintenta con espera creciente, alternando el nodo principal y el
         // alternativo de la lista `mn` de la URL.
-        final primary = _primary.putIfAbsent(id, () => real);
-        final alt = _alternativeNodeUrl(primary);
+        var primary = _primary.putIfAbsent(id, () => real);
+        var alt = _alternativeNodeUrl(primary);
+        var gen = _generation;
         var chunk = await _fetchChunk(real, pos, end);
         for (var retry = 1; chunk.status == 403 && retry <= _maxRetries; retry++) {
           chunk.cancel();
           _statRetries++;
+          if (gen != _generation) {
+            // Otra petición ya renovó las URLs: se usa la nueva sin más espera.
+            gen = _generation;
+            real = primary = _urls[id] ?? real;
+            alt = _alternativeNodeUrl(primary);
+            _log.info('403 en el trozo $pos-$end → se usa la URL renovada');
+            chunk = await _fetchChunk(real, pos, end);
+            continue;
+          }
           if (alt != null) real = identical(real, primary) || real == primary ? alt : primary;
           _urls[id] = real;
           final wait = Duration(milliseconds: 300 * retry);
           _log.info('403 en el trozo $pos-$end → reintento $retry/$_maxRetries '
               '(${real == primary ? 'nodo principal' : 'nodo alternativo'}, espera ${wait.inMilliseconds} ms)');
           await Future<void>.delayed(wait);
+          if (retry == renewAfterRetries && await _renewUrls()) {
+            gen = _generation;
+            real = primary = _urls[id] ?? real;
+            alt = _alternativeNodeUrl(primary);
+          }
           chunk = await _fetchChunk(real, pos, end);
         }
         cancel = chunk.cancel;

@@ -546,6 +546,18 @@ class _HomePageState extends State<HomePage> {
 
   static const _maxAttempts = 3;
 
+  /// URLs nuevas del vídeo que suena y en su calidad actual, para el proxy
+  /// cuando googlevideo rechaza (403) las que tiene.
+  Future<Map<String, String>?> _refreshStreamUrls() async {
+    final id = _videoId;
+    final h = _currentHeight;
+    if (id == null || h == null) return null;
+    final set = await _extractor.fetch(id);
+    _streams = set;
+    final s = set.pick(h);
+    return {'video': s.videoUrl, if (s.audioUrl != null) 'audio': s.audioUrl!};
+  }
+
   /// Pide las URLs y las abre en mpv. Si mpv no consigue abrirlas (googlevideo
   /// responde 403 de forma intermitente, ~1 de cada 3 intentos observados el
   /// 2026-12-31, sin causa identificada), se pide una URL nueva y se reintenta,
@@ -596,8 +608,9 @@ class _HomePageState extends State<HomePage> {
         var audioUrl = s.audioUrl;
         if (_useProxy) {
           await _proxyReady;
+          _proxy.refreshUrls ??= _refreshStreamUrls;
           videoUrl = _proxy.register(videoUrl);
-          if (audioUrl != null) audioUrl = _proxy.register(audioUrl);
+          if (audioUrl != null) audioUrl = _proxy.register(audioUrl, kind: 'audio');
         }
         try {
           await _player.open(Media(videoUrl));
